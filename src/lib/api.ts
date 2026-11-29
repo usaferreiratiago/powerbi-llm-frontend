@@ -1,0 +1,111 @@
+// Typed client for the AI Governance Platform (NestJS) API. Browser-only: token and base URL live in localStorage.
+export type Role = "OWNER" | "ADMIN" | "EDITOR" | "VIEWER";
+export type SourceType = "POWER_BI" | "BIGQUERY" | "OTHER";
+export type ModelStatus = "DRAFT" | "ENRICHED" | "APPROVED" | "ARCHIVED";
+
+export interface Organization { id: string; name: string; slug: string; createdAt: string; updatedAt: string }
+export interface Me { id: string; email: string; name: string; memberships: { role: Role; organization: Pick<Organization, "id" | "name" | "slug"> }[] }
+export interface Member { id: string; role: Role; user: { id: string; email: string; name: string } }
+export interface SemanticModel { id: string; organizationId: string; name: string; description: string | null; sourceType: SourceType; status: ModelStatus; version: number; createdAt: string; updatedAt: string }
+export interface Measure { id: string; semanticModelId: string; name: string; expression: string; description: string | null; businessDefinition: string | null; synonyms: string[]; approved: boolean; createdAt: string; updatedAt: string }
+export interface GlossaryTerm { id: string; term: string; definition: string; synonyms: string[]; createdAt: string; updatedAt: string }
+export interface AuditLog { id: string; actorId: string | null; action: string; entity: string; entityId: string | null; metadata: unknown; createdAt: string }
+export interface Paginated<T> { items: T[]; total: number; page: number; limit: number }
+export interface LlmContext { model: { id: string; name: string; version: number }; measures: Omit<Measure, "id" | "semanticModelId" | "approved" | "createdAt" | "updatedAt">[]; glossary: Omit<GlossaryTerm, "id" | "createdAt" | "updatedAt">[] }
+
+export interface MeasureInput { name: string; expression: string; description?: string; businessDefinition?: string; synonyms?: string[] }
+export interface GlossaryInput { term: string; definition: string; synonyms?: string[] }
+export interface ModelInput { name: string; description?: string; sourceType?: SourceType }
+
+const TOKEN_KEY = "pbi-llm.token";
+const URL_KEY = "pbi-llm.apiUrl";
+const DEFAULT_URL = (import.meta.env["VITE_API_URL"] as string | undefined) ?? "http://localhost:3000";
+
+export const ROLE_RANK: Record<Role, number> = { VIEWER: 0, EDITOR: 1, ADMIN: 2, OWNER: 3 };
+export const can = (role: Role | undefined, min: Role) => !!role && ROLE_RANK[role] >= ROLE_RANK[min];
+
+export const session = {
+  getToken: () => (typeof window === "undefined" ? null : localStorage.getItem(TOKEN_KEY)),
+  setToken: (t: string) => localStorage.setItem(TOKEN_KEY, t),
+  clear: () => localStorage.removeItem(TOKEN_KEY),
+  getApiUrl: () => (typeof window === "undefined" ? DEFAULT_URL : localStorage.getItem(URL_KEY) ?? DEFAULT_URL),
+  setApiUrl: (u: string) => localStorage.setItem(URL_KEY, u.replace(/\/+$/, "")),
+};
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  const token = session.getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  let res: Response;
+  try {
+    res = await fetch(`${session.getApiUrl()}${path}`, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+  } catch {
+    throw new ApiError(0, "Can't reach the API. Check the server address and that CORS allows this site.");
+  }
+  if (res.status === 401 && token) {
+    session.clear();
+    if (typeof window !== "undefined") window.location.assign("/");
+  }
+  if (!res.ok) {
+    let msg = res.statusText || "Request failed";
+    try {
+      const j = (await res.json()) as { message?: string | string[] };
+      if (j.message) msg = Array.isArray(j.message) ? j.message.join(", ") : j.message;
+    } catch { /* non-JSON error */ }
+    throw new ApiError(res.status, msg);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+const o = (orgId: string) => `/api/v1/organizations/${orgId}`;
+const m = (orgId: string, modelId: string) => `${o(orgId)}/semantic-models/${modelId}`;
+
+export const api = {
+  health: () => fetch(`${session.getApiUrl()}/health/ready`).then((r) => r.ok),
+  login: (b: { email: string; password: string }) => request<{ accessToken: string }>("POST", "/api/v1/auth/login", b),
+  register: (b: { email: string; name: string; password: string; organizationName: string }) =>
+    request<{ accessToken: string; organizationId: string }>("POST", "/api/v1/auth/register", b),
+  me: () => request<Me>("GET", "/api/v1/auth/me"),
+  org: (orgId: string) => request<Organization>("GET", o(orgId)),
+  members: (orgId: string) => request<Member[]>("GET", `${o(orgId)}/members`),
+  addMember: (orgId: string, b: { email: string; role: Exclude<Role, "OWNER"> }) => request<unknown>("POST", `${o(orgId)}/members`, b),
+  models: (orgId: string, page = 1, limit = 20) => request<Paginated<SemanticModel>>("GET", `${o(orgId)}/semantic-models?page=${page}&limit=${limit}`),
+  model: (orgId: string, id: string) => request<SemanticModel>("GET", m(orgId, id)),
+  createModel: (orgId: string, b: ModelInput) => request<SemanticModel>("POST", `${o(orgId)}/semantic-models`, b),
+  updateModel: (orgId: string, id: string, b: Partial<ModelInput>) => request<SemanticModel>("PATCH", m(orgId, id), b),
+  approveModel: (orgId: string, id: string) => request<SemanticModel>("POST", `${m(orgId, id)}/approve`),
+  deleteModel: (orgId: string, id: string) => request<void>("DELETE", m(orgId, id)),
+  llmContext: (orgId: string, id: string) => request<LlmContext>("GET", `${m(orgId, id)}/llm-context`),
+  measures: (orgId: string, modelId: string) => request<Measure[]>("GET", `${m(orgId, modelId)}/measures`),
+  createMeasure: (orgId: string, modelId: string, b: MeasureInput) => request<Measure>("POST", `${m(orgId, modelId)}/measures`, b),
+  updateMeasure: (orgId: string, modelId: string, id: string, b: Partial<MeasureInput>) => request<Measure>("PATCH", `${m(orgId, modelId)}/measures/${id}`, b),
+  setMeasureApproval: (orgId: string, modelId: string, id: string, approve: boolean) =>
+    request<Measure>("POST", `${m(orgId, modelId)}/measures/${id}/${approve ? "approve" : "revoke"}`),
+  deleteMeasure: (orgId: string, modelId: string, id: string) => request<void>("DELETE", `${m(orgId, modelId)}/measures/${id}`),
+  glossary: (orgId: string) => request<GlossaryTerm[]>("GET", `${o(orgId)}/glossary`),
+  createTerm: (orgId: string, b: GlossaryInput) => request<GlossaryTerm>("POST", `${o(orgId)}/glossary`, b),
+  updateTerm: (orgId: string, id: string, b: Partial<GlossaryInput>) => request<GlossaryTerm>("PATCH", `${o(orgId)}/glossary/${id}`, b),
+  deleteTerm: (orgId: string, id: string) => request<void>("DELETE", `${o(orgId)}/glossary/${id}`),
+  audit: (orgId: string, page = 1, limit = 25) => request<Paginated<AuditLog>>("GET", `${o(orgId)}/audit-logs?page=${page}&limit=${limit}`),
+};
+
+export const qk = {
+  me: ["me"] as const,
+  org: (id: string) => ["org", id] as const,
+  members: (id: string) => ["org", id, "members"] as const,
+  models: (id: string, page: number) => ["org", id, "models", page] as const,
+  modelsAll: (id: string) => ["org", id, "models"] as const,
+  model: (id: string, mid: string) => ["org", id, "model", mid] as const,
+  measures: (id: string, mid: string) => ["org", id, "model", mid, "measures"] as const,
+  llm: (id: string, mid: string) => ["org", id, "model", mid, "llm"] as const,
+  glossary: (id: string) => ["org", id, "glossary"] as const,
+  audit: (id: string, page: number) => ["org", id, "audit", page] as const,
+};
+
+export const splitSynonyms = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);

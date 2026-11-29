@@ -130,7 +130,7 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
         </p>
         <Button variant="outline" onClick={copy}>{copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy JSON"}</Button>
       </div>
-      <pre className="max-h-[600px] overflow-auto rounded-lg bg-sidebar p-5 font-mono text-xs leading-relaxed text-sidebar-accent-foreground">{json}</pre>
+      <pre className="max-h-150 overflow-auto rounded-lg bg-sidebar p-5 font-mono text-xs leading-relaxed text-sidebar-accent-foreground">{json}</pre>
     </div>
   );
 }

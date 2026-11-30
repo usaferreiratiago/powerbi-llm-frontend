@@ -1,0 +1,1511 @@
+import { createFileRoute } from '@tanstack/react-router'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { FormEvent, ReactNode } from 'react'
+
+export const Route = createFileRoute('/orgs/$orgId/measures')({
+  component: MeasuresPage,
+})
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const API_URL = (
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  'http://localhost:3000'
+).replace(/\/+$/, '')
+
+const API_PREFIX = '/api/v1'
+
+const LIMITS = {
+  name: 200,
+  description: 2000,
+  businessDefinition: 2000,
+  synonyms: 50,
+} as const
+
+/* -------------------------------------------------------------------------- */
+/* API types                                                                  */
+/* -------------------------------------------------------------------------- */
+
+type ApiErrorResponse = {
+  message?: string | string[]
+  error?: string
+  statusCode?: number
+}
+
+class ApiError extends Error {
+  readonly status: number
+  readonly body: unknown
+
+  constructor(status: number, message: string, body?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.body = body
+  }
+}
+
+type SemanticModelSummary = {
+  id: string
+  name: string
+  description?: string | null
+  sourceType?: string
+  status?: string
+  version?: number
+}
+
+type Measure = {
+  id: string
+  organizationId: string
+  semanticModelId: string
+  name: string
+  expression: string
+  description?: string | null
+  businessDefinition?: string | null
+  synonyms: string[]
+  approved: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
+
+type CurrentUser = {
+  id?: string
+  sub?: string
+  email?: string
+  userId?: string
+}
+
+type MemberRecord = {
+  role?: string
+  userId?: string
+  email?: string
+  user?: {
+    id?: string
+    email?: string
+  }
+}
+
+type FormState = {
+  name: string
+  expression: string
+  description: string
+  businessDefinition: string
+  synonyms: string
+}
+
+const EMPTY_FORM: FormState = {
+  name: '',
+  expression: '',
+  description: '',
+  businessDefinition: '',
+  synonyms: '',
+}
+
+const ROLE_RANK: Record<Role, number> = {
+  VIEWER: 1,
+  EDITOR: 2,
+  ADMIN: 3,
+  OWNER: 4,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Authentication                                                             */
+/* -------------------------------------------------------------------------- */
+
+const TOKEN_STORAGE_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+  'auth',
+  'session',
+  'user',
+] as const
+
+const TOKEN_OBJECT_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+] as const
+
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+function isJwtValid(token: string): boolean {
+  if (!JWT_PATTERN.test(token)) {
+    return true
+  }
+
+  try {
+    const payloadSegment = token.split('.')[1]
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      '=',
+    )
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
+
+    if (typeof decoded.exp === 'number') {
+      return decoded.exp * 1000 > Date.now()
+    }
+  } catch {
+    return false
+  }
+
+  return true
+}
+
+function extractToken(
+  value: unknown,
+  depth = 0,
+  requireJwtFormat = false,
+): string | null {
+  if (!value || depth > 4) {
+    return null
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+
+    if (!normalized) {
+      return null
+    }
+
+    if (normalized.startsWith('Bearer ')) {
+      const stripped = normalized.slice(7).trim()
+      return stripped && (!requireJwtFormat || JWT_PATTERN.test(stripped))
+        ? stripped
+        : null
+    }
+
+    if (
+      (normalized.startsWith('{') && normalized.endsWith('}')) ||
+      (normalized.startsWith('"') && normalized.endsWith('"'))
+    ) {
+      try {
+        const parsed: unknown = JSON.parse(normalized)
+        return extractToken(parsed, depth + 1, requireJwtFormat)
+      } catch {
+        return !requireJwtFormat || JWT_PATTERN.test(normalized)
+          ? normalized
+          : null
+      }
+    }
+
+    if (requireJwtFormat && !JWT_PATTERN.test(normalized)) {
+      return null
+    }
+
+    return normalized
+  }
+
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+
+    for (const key of TOKEN_OBJECT_KEYS) {
+      if (key in record) {
+        const found = extractToken(record[key], depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+
+    for (const nested of Object.values(record)) {
+      if (nested && typeof nested === 'object') {
+        const found = extractToken(nested, depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+function getToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  const storages: Storage[] = []
+
+  try {
+    storages.push(window.localStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  try {
+    storages.push(window.sessionStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  let fallbackExpiredToken: string | null = null
+
+  for (const storage of storages) {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      try {
+        const token = extractToken(storage.getItem(key))
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      } catch {
+        // Ignore storage read errors.
+      }
+    }
+  }
+
+  for (const storage of storages) {
+    try {
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (!key) {
+          continue
+        }
+
+        const token = extractToken(storage.getItem(key), 0, true)
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      }
+    } catch {
+      // Ignore storage iteration errors.
+    }
+  }
+
+  return fallbackExpiredToken
+}
+
+/* -------------------------------------------------------------------------- */
+/* HTTP client                                                                */
+/* -------------------------------------------------------------------------- */
+
+function getErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== 'object') {
+    return fallback
+  }
+
+  const response = body as ApiErrorResponse
+
+  if (Array.isArray(response.message)) {
+    return response.message.join(', ')
+  }
+
+  if (typeof response.message === 'string' && response.message.trim()) {
+    return response.message
+  }
+
+  if (typeof response.error === 'string' && response.error.trim()) {
+    return response.error
+  }
+
+  return fallback
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken()
+
+  const headers = new Headers(init.headers)
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
+
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  const url = `${API_URL}${API_PREFIX}${path}`
+
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: token ? 'omit' : 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    throw new ApiError(
+      0,
+      'Unable to connect to the server. Check your network connection and API URL.',
+    )
+  }
+
+  if (response.status === 204) {
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        response.statusText || 'Request failed.',
+      )
+    }
+
+    return undefined as T
+  }
+
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let body: unknown = null
+
+  if (contentType.includes('application/json')) {
+    body = await response.json().catch(() => null)
+  } else {
+    body = await response.text().catch(() => null)
+  }
+
+  if (!response.ok) {
+    const fallback =
+      response.statusText || `Request failed with status ${response.status}.`
+
+    throw new ApiError(response.status, getErrorMessage(body, fallback), body)
+  }
+
+  return body as T
+}
+
+/* -------------------------------------------------------------------------- */
+/* Utilities                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function parseSynonyms(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,\n]/)
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  )
+}
+
+function normalizeSynonyms(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value.filter((item): item is string => typeof item === 'string')
+}
+
+function normalizeMeasure(raw: Measure): Measure {
+  return {
+    ...raw,
+    synonyms: normalizeSynonyms(raw.synonyms),
+    approved: Boolean(raw.approved),
+  }
+}
+
+function sortByName(first: Measure, second: Measure): number {
+  return first.name.localeCompare(second.name, undefined, {
+    sensitivity: 'base',
+  })
+}
+
+function normalizeRole(value: unknown): Role | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const upper = value.toUpperCase()
+
+  if (
+    upper === 'OWNER' ||
+    upper === 'ADMIN' ||
+    upper === 'EDITOR' ||
+    upper === 'VIEWER'
+  ) {
+    return upper
+  }
+
+  return null
+}
+
+function extractList<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[]
+  }
+
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>
+    if (Array.isArray(record.data)) return record.data as T[]
+    if (Array.isArray(record.items)) return record.items as T[]
+    if (Array.isArray(record.members)) return record.members as T[]
+    if (Array.isArray(record.models)) return record.models as T[]
+  }
+
+  return []
+}
+
+function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError
+}
+
+/* -------------------------------------------------------------------------- */
+/* Measures page                                                              */
+/* -------------------------------------------------------------------------- */
+
+function MeasuresPage() {
+  const { orgId } = Route.useParams() as { orgId: string }
+
+  const [models, setModels] = useState<SemanticModelSummary[]>([])
+  const [selectedModelId, setSelectedModelId] = useState('')
+  const [modelsLoading, setModelsLoading] = useState(true)
+
+  const [measures, setMeasures] = useState<Measure[]>([])
+  const [role, setRole] = useState<Role | null>(null)
+  const [roleResolved, setRoleResolved] = useState(false)
+
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [search, setSearch] = useState('')
+  const [approvalFilter, setApprovalFilter] = useState<
+    'all' | 'approved' | 'unapproved'
+  >('all')
+
+  const [editing, setEditing] = useState<Measure | 'new' | null>(null)
+  const [deleting, setDeleting] = useState<Measure | null>(null)
+  const [togglingApprovalId, setTogglingApprovalId] = useState<string | null>(
+    null,
+  )
+
+  const [toast, setToast] = useState<string | null>(null)
+
+  const requestId = useRef(0)
+
+  const canEdit =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.EDITOR
+  const canApprove =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
+  const canDelete =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
+
+  /* ------------------------------------------------------------------------ */
+  /* Load semantic models and user role                                       */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    let active = true
+    setModelsLoading(true)
+
+    void (async () => {
+      const [modelsOutcome, meOutcome, membersOutcome] =
+        await Promise.allSettled([
+          request<
+            | SemanticModelSummary[]
+            | {
+                data?: SemanticModelSummary[]
+                items?: SemanticModelSummary[]
+                models?: SemanticModelSummary[]
+              }
+          >(`/organizations/${encodeURIComponent(orgId)}/semantic-models`),
+          request<CurrentUser | { user?: CurrentUser }>('/auth/me'),
+          request<
+            | MemberRecord[]
+            | {
+                data?: MemberRecord[]
+                items?: MemberRecord[]
+                members?: MemberRecord[]
+              }
+          >(`/organizations/${encodeURIComponent(orgId)}/members`),
+        ])
+
+      if (!active) {
+        return
+      }
+
+      if (membersOutcome.status === 'fulfilled') {
+        const members = extractList<MemberRecord>(membersOutcome.value)
+        const rawMe =
+          meOutcome.status === 'fulfilled' && meOutcome.value
+            ? meOutcome.value
+            : null
+        const me: CurrentUser | null =
+          rawMe && typeof rawMe === 'object' && 'user' in rawMe && rawMe.user
+            ? rawMe.user
+            : (rawMe as CurrentUser | null)
+
+        const meId = me?.id ?? me?.sub ?? me?.userId
+        const meEmail = me?.email?.toLowerCase()
+
+        const matched = members.find((member) => {
+          const memberId = member.user?.id ?? member.userId
+          const memberEmail = (
+            member.user?.email ?? member.email
+          )?.toLowerCase()
+
+          if (meId && memberId && memberId === meId) {
+            return true
+          }
+          if (meEmail && memberEmail && memberEmail === meEmail) {
+            return true
+          }
+          return false
+        })
+
+        const resolvedRole = normalizeRole(matched?.role)
+        setRole(resolvedRole)
+        setRoleResolved(resolvedRole !== null)
+      }
+
+      if (modelsOutcome.status === 'fulfilled') {
+        const list = extractList<SemanticModelSummary>(modelsOutcome.value)
+        setModels(list)
+        if (list.length > 0) {
+          setSelectedModelId((current) => current || list[0].id)
+        }
+      }
+
+      setModelsLoading(false)
+    })()
+
+    return () => {
+      active = false
+    }
+  }, [orgId])
+
+  /* ------------------------------------------------------------------------ */
+  /* Load measures for selected semantic model                                */
+  /* ------------------------------------------------------------------------ */
+
+  const loadMeasures = useCallback(async () => {
+    const modelId = selectedModelId.trim()
+    if (!modelId) {
+      setMeasures([])
+      setLoadError(null)
+      setLoading(false)
+      return
+    }
+
+    const currentRequest = ++requestId.current
+    setLoading(true)
+    setLoadError(null)
+
+    try {
+      const payload = await request<
+        Measure[] | { data?: Measure[]; items?: Measure[] }
+      >(
+        `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures`,
+      )
+
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      const list = extractList<Measure>(payload).map(normalizeMeasure)
+      setMeasures([...list].sort(sortByName))
+    } catch (error) {
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setLoadError(
+            'Authentication failed. Missing or expired access token. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setLoadError(
+            'You do not have permission to view measures for this semantic model.',
+          )
+        } else if (error.status === 404) {
+          setLoadError('Semantic model or measures were not found.')
+        } else {
+          setLoadError(error.message)
+        }
+      } else {
+        setLoadError('An unexpected error occurred while loading measures.')
+      }
+    } finally {
+      if (currentRequest === requestId.current) {
+        setLoading(false)
+      }
+    }
+  }, [orgId, selectedModelId])
+
+  useEffect(() => {
+    void loadMeasures()
+
+    return () => {
+      requestId.current += 1
+    }
+  }, [loadMeasures])
+
+  /* ------------------------------------------------------------------------ */
+  /* Toast                                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (!toast) {
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setToast(null)
+    }, 3500)
+
+    return () => {
+      window.clearTimeout(timeout)
+    }
+  }, [toast])
+
+  /* ------------------------------------------------------------------------ */
+  /* Filtering                                                                */
+  /* ------------------------------------------------------------------------ */
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+
+    return measures.filter((item) => {
+      if (approvalFilter === 'approved' && !item.approved) {
+        return false
+      }
+      if (approvalFilter === 'unapproved' && item.approved) {
+        return false
+      }
+
+      if (!query) {
+        return true
+      }
+
+      return (
+        item.name.toLowerCase().includes(query) ||
+        item.expression.toLowerCase().includes(query) ||
+        (item.description ?? '').toLowerCase().includes(query) ||
+        (item.businessDefinition ?? '').toLowerCase().includes(query) ||
+        item.synonyms.some((synonym) => synonym.toLowerCase().includes(query))
+      )
+    })
+  }, [measures, search, approvalFilter])
+
+  const upsertLocal = useCallback((saved: Measure) => {
+    const normalized = normalizeMeasure(saved)
+    setMeasures((previous) =>
+      [...previous.filter((item) => item.id !== normalized.id), normalized].sort(
+        sortByName,
+      ),
+    )
+  }, [])
+
+  const handleToggleApproval = async (measure: Measure) => {
+    if (togglingApprovalId) {
+      return
+    }
+
+    const action = measure.approved ? 'revoke' : 'approve'
+    setTogglingApprovalId(measure.id)
+
+    try {
+      const updated = await request<Measure>(
+        `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(selectedModelId)}/measures/${encodeURIComponent(measure.id)}/${action}`,
+        { method: 'POST' },
+      )
+
+      upsertLocal(updated)
+      setToast(
+        updated.approved
+          ? `"${updated.name}" approved.`
+          : `"${updated.name}" approval revoked.`,
+      )
+    } catch (error) {
+      setToast(
+        isApiError(error)
+          ? error.message
+          : 'Failed to update measure approval status.',
+      )
+    } finally {
+      setTogglingApprovalId(null)
+    }
+  }
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  return (
+    <main className="mx-auto max-w-5xl p-6">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">Semantic Measures</h1>
+
+          <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+            Manage DAX or semantic expressions, business definitions, and
+            synonyms for your semantic models. Editing a measure automatically
+            resets its approval status until re-approved.
+          </p>
+        </div>
+
+        {canEdit && selectedModelId && (
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+          >
+            + New measure
+          </button>
+        )}
+      </header>
+
+      {/* Semantic model selector */}
+      <section
+        aria-label="Semantic model selection"
+        className="mb-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      >
+        <label className="block max-w-md text-sm">
+          <span className="mb-1 block font-medium">Semantic Model</span>
+
+          {models.length > 0 ? (
+            <select
+              value={selectedModelId}
+              onChange={(event) => setSelectedModelId(event.target.value)}
+              disabled={modelsLoading}
+              className={fieldClass}
+            >
+              {models.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.name}
+                  {model.status ? ` (${model.status})` : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              value={selectedModelId}
+              onChange={(event) => setSelectedModelId(event.target.value)}
+              placeholder={
+                modelsLoading
+                  ? 'Loading semantic models...'
+                  : 'Enter semantic model UUID'
+              }
+              className={`${fieldClass} font-mono`}
+            />
+          )}
+        </label>
+      </section>
+
+      {/* Search & approval filter */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-1 flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search measures, expressions, definitions or synonyms..."
+            aria-label="Search measures"
+            className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
+          />
+
+          <div className="flex gap-1.5" role="group" aria-label="Approval filter">
+            {(
+              [
+                ['all', 'All'],
+                ['approved', 'Approved'],
+                ['unapproved', 'Unapproved'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setApprovalFilter(value)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                  approvalFilter === value
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!loading && !loadError && (
+          <span className="text-sm text-neutral-500">
+            {filtered.length} of {measures.length}{' '}
+            {measures.length === 1 ? 'measure' : 'measures'}
+          </span>
+        )}
+      </div>
+
+      {!selectedModelId.trim() && !modelsLoading && (
+        <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
+          <p className="font-medium">No semantic model selected</p>
+          <p className="mt-1 text-sm text-neutral-500">
+            Select or enter a semantic model ID above to view and manage its
+            measures.
+          </p>
+        </div>
+      )}
+
+      {loading && (
+        <p className="py-12 text-center text-sm text-neutral-500">
+          Loading measures...
+        </p>
+      )}
+
+      {!loading && loadError && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+        >
+          <p>{loadError}</p>
+
+          <button
+            type="button"
+            onClick={() => void loadMeasures()}
+            className="mt-2 font-medium underline"
+          >
+            Try again
+          </button>
+        </div>
+      )}
+
+      {!loading &&
+        !loadError &&
+        selectedModelId.trim() &&
+        measures.length === 0 && (
+          <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
+            <p className="font-medium">No measures yet</p>
+
+            <p className="mt-1 text-sm text-neutral-500">
+              Add your first semantic measure and expression for this model.
+            </p>
+
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setEditing('new')}
+                className="mt-4 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+              >
+                + New measure
+              </button>
+            )}
+          </div>
+        )}
+
+      {!loading &&
+        !loadError &&
+        measures.length > 0 &&
+        filtered.length === 0 && (
+          <p className="py-12 text-center text-sm text-neutral-500">
+            No measures match your current filter.
+          </p>
+        )}
+
+      {!loading && !loadError && filtered.length > 0 && (
+        <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+          {filtered.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-start justify-between gap-4 p-4"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-medium">{item.name}</h2>
+
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                      item.approved
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    {item.approved ? 'Approved' : 'Unapproved'}
+                  </span>
+                </div>
+
+                <pre className="mt-2 overflow-x-auto rounded-md bg-neutral-100 p-2.5 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                  {item.expression}
+                </pre>
+
+                {item.businessDefinition && (
+                  <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
+                    {item.businessDefinition}
+                  </p>
+                )}
+
+                {item.description && (
+                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                    {item.description}
+                  </p>
+                )}
+
+                {item.synonyms.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {item.synonyms.map((synonym) => (
+                      <span
+                        key={synonym}
+                        className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                      >
+                        {synonym}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {(canEdit || canApprove || canDelete) && (
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  {canApprove && (
+                    <button
+                      type="button"
+                      disabled={togglingApprovalId === item.id}
+                      onClick={() => void handleToggleApproval(item)}
+                      className={`rounded-md border px-3 py-1 text-sm disabled:opacity-50 ${
+                        item.approved
+                          ? 'border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300 dark:hover:bg-amber-950'
+                          : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                      }`}
+                    >
+                      {togglingApprovalId === item.id
+                        ? 'Updating...'
+                        : item.approved
+                          ? 'Revoke'
+                          : 'Approve'}
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => setEditing(item)}
+                      className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                    >
+                      Edit
+                    </button>
+                  )}
+
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(item)}
+                      className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {editing && selectedModelId && (
+        <MeasureDialog
+          orgId={orgId}
+          modelId={selectedModelId}
+          measure={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(saved, created) => {
+            upsertLocal(saved)
+            setEditing(null)
+            setToast(
+              created
+                ? `"${saved.name}" created successfully.`
+                : `"${saved.name}" updated (approval reset to unapproved).`,
+            )
+          }}
+        />
+      )}
+
+      {deleting && selectedModelId && (
+        <DeleteMeasureDialog
+          orgId={orgId}
+          modelId={selectedModelId}
+          measure={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setMeasures((previous) =>
+              previous.filter((item) => item.id !== deleting.id),
+            )
+            setToast(`"${deleting.name}" deleted successfully.`)
+            setDeleting(null)
+          }}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+        >
+          {toast}
+        </div>
+      )}
+    </main>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modal                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function Modal({
+  title,
+  onClose,
+  disabled = false,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  disabled?: boolean
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !disabled) {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [onClose, disabled])
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !disabled) {
+          onClose()
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl dark:bg-neutral-900"
+      >
+        <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Create and edit dialog                                                     */
+/* -------------------------------------------------------------------------- */
+
+function MeasureDialog({
+  orgId,
+  modelId,
+  measure,
+  onClose,
+  onSaved,
+}: {
+  orgId: string
+  modelId: string
+  measure: Measure | null
+  onClose: () => void
+  onSaved: (saved: Measure, created: boolean) => void
+}) {
+  const [form, setForm] = useState<FormState>(
+    measure
+      ? {
+          name: measure.name,
+          expression: measure.expression,
+          description: measure.description ?? '',
+          businessDefinition: measure.businessDefinition ?? '',
+          synonyms: measure.synonyms.join(', '),
+        }
+      : EMPTY_FORM,
+  )
+
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const firstField = useRef<HTMLInputElement>(null)
+  const isMounted = useRef(true)
+
+  useEffect(() => {
+    isMounted.current = true
+    firstField.current?.focus()
+
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  const synonyms = useMemo(
+    () => parseSynonyms(form.synonyms),
+    [form.synonyms],
+  )
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (saving) {
+      return
+    }
+
+    const name = form.name.trim()
+    const expression = form.expression.trim()
+    const description = form.description.trim()
+    const businessDefinition = form.businessDefinition.trim()
+
+    if (!name) {
+      setError('Measure name is required.')
+      return
+    }
+
+    if (!expression) {
+      setError('Expression is required.')
+      return
+    }
+
+    if (name.length > LIMITS.name) {
+      setError(`Measure name must be at most ${LIMITS.name} characters.`)
+      return
+    }
+
+    if (description.length > LIMITS.description) {
+      setError(
+        `Description must be at most ${LIMITS.description} characters.`,
+      )
+      return
+    }
+
+    if (businessDefinition.length > LIMITS.businessDefinition) {
+      setError(
+        `Business definition must be at most ${LIMITS.businessDefinition} characters.`,
+      )
+      return
+    }
+
+    if (synonyms.length > LIMITS.synonyms) {
+      setError(`A maximum of ${LIMITS.synonyms} synonyms is allowed.`)
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+
+    try {
+      const payload = {
+        name,
+        expression,
+        description: description || undefined,
+        businessDefinition: businessDefinition || undefined,
+        synonyms,
+      }
+
+      const saved = measure
+        ? await request<Measure>(
+            `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures/${encodeURIComponent(measure.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            },
+          )
+        : await request<Measure>(
+            `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures`,
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            },
+          )
+
+      if (!isMounted.current) {
+        return
+      }
+
+      onSaved(saved, !measure)
+    } catch (error) {
+      if (!isMounted.current) {
+        return
+      }
+
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setError(
+            'Authentication failed. Missing or expired access token. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setError('You do not have permission to modify measures.')
+        } else if (error.status === 409) {
+          setError(`A measure named "${name}" already exists in this model.`)
+        } else {
+          setError(error.message)
+        }
+      } else {
+        setError('An unexpected error occurred while saving the measure.')
+      }
+
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={measure ? 'Edit measure' : 'New measure'}
+      onClose={onClose}
+      disabled={saving}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Name</span>
+          <input
+            ref={firstField}
+            value={form.name}
+            onChange={(event) =>
+              setForm((previous) => ({ ...previous, name: event.target.value }))
+            }
+            maxLength={LIMITS.name}
+            placeholder="e.g. Total Net Sales"
+            required
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Expression (DAX / SQL)</span>
+          <textarea
+            value={form.expression}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                expression: event.target.value,
+              }))
+            }
+            rows={4}
+            placeholder="e.g. SUM(Sales[NetAmount])"
+            required
+            className={`${fieldClass} font-mono`}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Business Definition</span>
+          <textarea
+            value={form.businessDefinition}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                businessDefinition: event.target.value,
+              }))
+            }
+            maxLength={LIMITS.businessDefinition}
+            rows={3}
+            placeholder="Explain how business users and AI should interpret this metric"
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Technical Description</span>
+          <textarea
+            value={form.description}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                description: event.target.value,
+              }))
+            }
+            maxLength={LIMITS.description}
+            rows={2}
+            placeholder="Optional notes on filters, grain, or edge cases"
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">Synonyms</span>
+          <input
+            value={form.synonyms}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                synonyms: event.target.value,
+              }))
+            }
+            placeholder="Comma-separated, e.g. net revenue, top-line sales"
+            className={fieldClass}
+          />
+
+          {synonyms.length > 0 && (
+            <span
+              className={`mt-1 block text-xs ${
+                synonyms.length > LIMITS.synonyms
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-neutral-500'
+              }`}
+            >
+              {synonyms.length}/{LIMITS.synonyms}{' '}
+              {synonyms.length === 1 ? 'synonym' : 'synonyms'}
+            </span>
+          )}
+        </label>
+
+        {error && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Delete dialog                                                              */
+/* -------------------------------------------------------------------------- */
+
+function DeleteMeasureDialog({
+  orgId,
+  modelId,
+  measure,
+  onClose,
+  onDeleted,
+}: {
+  orgId: string
+  modelId: string
+  measure: Measure
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const isMounted = useRef(true)
+
+  useEffect(() => {
+    isMounted.current = true
+
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  const confirm = async () => {
+    if (busy) {
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      await request<void>(
+        `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures/${encodeURIComponent(measure.id)}`,
+        { method: 'DELETE' },
+      )
+
+      if (!isMounted.current) {
+        return
+      }
+
+      onDeleted()
+    } catch (error) {
+      if (!isMounted.current) {
+        return
+      }
+
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setError(
+            'Authentication failed. Missing or expired access token. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setError('Only administrators can delete measures.')
+        } else {
+          setError(error.message)
+        }
+      } else {
+        setError('An unexpected error occurred while deleting the measure.')
+      }
+
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Delete measure" onClose={onClose} disabled={busy}>
+      <p className="text-sm">
+        Delete <strong>{measure.name}</strong>? This removes the measure
+        definition and cannot be undone.
+      </p>
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-5 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+        >
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void confirm()}
+          disabled={busy}
+          className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {busy ? 'Deleting...' : 'Delete'}
+        </button>
+      </div>
+    </Modal>
+  )
+}

@@ -14,6 +14,7 @@ import { Route as OrgsOrgIdRouteImport } from './routes/orgs.$orgId'
 import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
+import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
@@ -44,6 +45,11 @@ const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
   path: '/fabric',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
+  id: '/measures',
+  path: '/measures',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdGlossaryRoute = OrgsOrgIdGlossaryRouteImport.update({
   id: '/glossary',
   path: '/glossary',
@@ -70,6 +76,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/'
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/'
@@ -175,6 +187,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/measures': {
+      id: '/orgs/$orgId/measures'
+      path: '/measures'
+      fullPath: '/orgs/$orgId/measures'
+      preLoaderRoute: typeof OrgsOrgIdMeasuresRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/glossary': {
       id: '/orgs/$orgId/glossary'
       path: '/glossary'
@@ -209,6 +228,7 @@ declare module '@tanstack/react-router' {
 interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
+  OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
@@ -219,6 +239,7 @@ interface OrgsOrgIdRouteChildren {
 const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
+  OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,

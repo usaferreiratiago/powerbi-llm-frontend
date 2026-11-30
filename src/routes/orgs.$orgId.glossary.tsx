@@ -62,12 +62,20 @@ type GlossaryTerm = {
 
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
 
-type MembershipRecord = {
+type CurrentUser = {
   id?: string
+  sub?: string
+  email?: string
+  userId?: string
+}
+
+type MemberRecord = {
   role?: string
-  organizationId?: string
-  organization?: {
+  userId?: string
+  email?: string
+  user?: {
     id?: string
+    email?: string
   }
 }
 
@@ -143,7 +151,6 @@ function extractToken(value: unknown, depth = 0): string | null {
       }
     }
 
-    // Looks like a JWT or opaque bearer token (avoid returning arbitrary short words)
     if (normalized.split('.').length === 3 || normalized.length >= 20) {
       return normalized
     }
@@ -195,7 +202,6 @@ function getToken(): string | null {
     // Storage may be unavailable in restricted browser environments.
   }
 
-  // 1. Check known keys first
   for (const storage of storages) {
     for (const key of TOKEN_STORAGE_KEYS) {
       try {
@@ -209,7 +215,6 @@ function getToken(): string | null {
     }
   }
 
-  // 2. Fallback: scan remaining keys in case a custom auth library key is used
   for (const storage of storages) {
     try {
       for (let i = 0; i < storage.length; i += 1) {
@@ -364,6 +369,21 @@ function normalizeRole(value: unknown): Role | null {
   return null
 }
 
+function extractList<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[]
+  }
+
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>
+    if (Array.isArray(record.data)) return record.data as T[]
+    if (Array.isArray(record.items)) return record.items as T[]
+    if (Array.isArray(record.members)) return record.members as T[]
+  }
+
+  return []
+}
+
 function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
@@ -391,19 +411,13 @@ function GlossaryPage() {
 
   const requestId = useRef(0)
 
-  // Show action controls unless the user is explicitly confirmed as a VIEWER
   const canEdit =
-    !roleResolved ||
-    role === null ||
-    ROLE_RANK[role] >= ROLE_RANK.EDITOR
-
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.EDITOR
   const canDelete =
-    !roleResolved ||
-    role === null ||
-    ROLE_RANK[role] >= ROLE_RANK.ADMIN
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
 
   /* ------------------------------------------------------------------------ */
-  /* Load organization and glossary                                           */
+  /* Load organization members and glossary                                   */
   /* ------------------------------------------------------------------------ */
 
   const load = useCallback(async () => {
@@ -412,51 +426,59 @@ function GlossaryPage() {
     setLoading(true)
     setLoadError(null)
 
-    const [glossaryOutcome, membershipsOutcome] = await Promise.allSettled([
-      request<GlossaryTerm[]>(
-        `/organizations/${encodeURIComponent(orgId)}/glossary`,
-      ),
-      request<MembershipRecord[] | { data?: MembershipRecord[]; items?: MembershipRecord[] }>(
-        '/organizations',
-      ),
-    ])
+    const [glossaryOutcome, meOutcome, membersOutcome] =
+      await Promise.allSettled([
+        request<GlossaryTerm[] | { data?: GlossaryTerm[]; items?: GlossaryTerm[] }>(
+          `/organizations/${encodeURIComponent(orgId)}/glossary`,
+        ),
+        request<CurrentUser | { user?: CurrentUser }>('/auth/me'),
+        request<MemberRecord[] | { data?: MemberRecord[]; items?: MemberRecord[]; members?: MemberRecord[] }>(
+          `/organizations/${encodeURIComponent(orgId)}/members`,
+        ),
+      ])
 
     if (currentRequest !== requestId.current) {
       return
     }
 
-    if (membershipsOutcome.status === 'fulfilled') {
-      const rawMemberships = membershipsOutcome.value
-      const list = Array.isArray(rawMemberships)
-        ? rawMemberships
-        : Array.isArray(rawMemberships?.data)
-          ? rawMemberships.data
-          : Array.isArray(rawMemberships?.items)
-            ? rawMemberships.items
-            : []
+    let resolvedRole: Role | null = null
 
-      const membership = list.find(
-        (item) =>
-          item.organization?.id === orgId ||
-          item.organizationId === orgId ||
-          item.id === orgId,
-      )
+    if (membersOutcome.status === 'fulfilled') {
+      const members = extractList<MemberRecord>(membersOutcome.value)
+      const rawMe =
+        meOutcome.status === 'fulfilled' && meOutcome.value
+          ? meOutcome.value
+          : null
+      const me: CurrentUser | null =
+        rawMe && typeof rawMe === 'object' && 'user' in rawMe && rawMe.user
+          ? rawMe.user
+          : (rawMe as CurrentUser | null)
 
-      const parsedRole = normalizeRole(membership?.role)
-      setRole(parsedRole)
-      setRoleResolved(parsedRole !== null)
-    } else {
-      setRole(null)
-      setRoleResolved(false)
+      const meId = me?.id ?? me?.sub ?? me?.userId
+      const meEmail = me?.email?.toLowerCase()
+
+      const matched = members.find((member) => {
+        const memberId = member.user?.id ?? member.userId
+        const memberEmail = (member.user?.email ?? member.email)?.toLowerCase()
+
+        if (meId && memberId && memberId === meId) {
+          return true
+        }
+        if (meEmail && memberEmail && memberEmail === meEmail) {
+          return true
+        }
+        return false
+      })
+
+      resolvedRole = normalizeRole(matched?.role)
     }
 
+    setRole(resolvedRole)
+    setRoleResolved(resolvedRole !== null)
+
     if (glossaryOutcome.status === 'fulfilled') {
-      const glossaryResult = glossaryOutcome.value
-      setTerms(
-        Array.isArray(glossaryResult)
-          ? [...glossaryResult].sort(sortByTerm)
-          : [],
-      )
+      const list = extractList<GlossaryTerm>(glossaryOutcome.value)
+      setTerms([...list].sort(sortByTerm))
     } else {
       const error = glossaryOutcome.reason
 

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BookOpen, Boxes, CheckCircle2, Users, Sigma } from "lucide-react";
+import { ArrowRight, BookOpen, Boxes, CheckCircle2, Users, Sigma, CpuAi } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorBox, PageHeader, StatusBadge } from "@/components/app/bits";

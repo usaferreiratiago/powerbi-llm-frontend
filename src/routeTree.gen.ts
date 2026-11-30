@@ -14,8 +14,8 @@ import { Route as OrgsOrgIdRouteImport } from './routes/orgs.$orgId'
 import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
-import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
+import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
@@ -45,14 +45,14 @@ const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
   path: '/fabric',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
-  id: '/measures',
-  path: '/measures',
-  getParentRoute: () => OrgsOrgIdRoute,
-} as any)
 const OrgsOrgIdGlossaryRoute = OrgsOrgIdGlossaryRouteImport.update({
   id: '/glossary',
   path: '/glossary',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
+const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
+  id: '/measures',
+  path: '/measures',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdMembersRoute = OrgsOrgIdMembersRouteImport.update({
@@ -76,8 +76,8 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
-  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -87,8 +87,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
-  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -100,8 +100,8 @@ export interface FileRoutesById {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
-  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -114,8 +114,8 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
-    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
@@ -125,8 +125,8 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
-    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
@@ -137,8 +137,8 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/fabric'
-    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
@@ -187,18 +187,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/measures': {
-      id: '/orgs/$orgId/measures'
-      path: '/measures'
-      fullPath: '/orgs/$orgId/measures'
-      preLoaderRoute: typeof OrgsOrgIdMeasuresRouteImport
-      parentRoute: typeof OrgsOrgIdRoute
-    }
     '/orgs/$orgId/glossary': {
       id: '/orgs/$orgId/glossary'
       path: '/glossary'
       fullPath: '/orgs/$orgId/glossary'
       preLoaderRoute: typeof OrgsOrgIdGlossaryRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/measures': {
+      id: '/orgs/$orgId/measures'
+      path: '/measures'
+      fullPath: '/orgs/$orgId/measures'
+      preLoaderRoute: typeof OrgsOrgIdMeasuresRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/members': {
@@ -228,8 +228,8 @@ declare module '@tanstack/react-router' {
 interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
-  OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
+  OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
   OrgsOrgIdModelsModelIdRoute: typeof OrgsOrgIdModelsModelIdRoute
@@ -239,8 +239,8 @@ interface OrgsOrgIdRouteChildren {
 const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
-  OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
+  OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,
   OrgsOrgIdModelsModelIdRoute: OrgsOrgIdModelsModelIdRoute,

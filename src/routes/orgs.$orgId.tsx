@@ -37,6 +37,7 @@ function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) 
     { to: "/orgs/$orgId/models" as const, label: "Semantic models", icon: Boxes },
     { to: "/orgs/$orgId/glossary" as const, label: "Glossary", icon: BookOpen },
     { to: "/orgs/$orgId/members" as const, label: "Members", icon: Users },
+    { to: "/orgs/$orgId/fabric" as const, label: "Fabric", icon: Boxes },
     ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),
   ];
   return (

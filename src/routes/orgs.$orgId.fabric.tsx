@@ -38,6 +38,8 @@ type ApiErrorResponse = {
   message?: string | string[]
   error?: string
   statusCode?: number
+  status?: number
+  details?: unknown
 }
 
 class ApiError extends Error {
@@ -408,13 +410,26 @@ function isApiError(error: unknown): error is ApiError {
 function formatApiError(error: unknown, fallback: string): string {
   if (isApiError(error)) {
     if (error.status === 401) {
-      return 'Authentication failed. Missing or expired access token. Please sign in again.'
+      return 'Authentication failed. Missing or expired app access token. Please sign in again.'
     }
     if (error.status === 403) {
       return 'You do not have permission to perform this Fabric action in this organization.'
     }
     if (error.status === 404) {
       return 'Organization or Fabric endpoint was not found.'
+    }
+    if (error.status === 502 && error.body && typeof error.body === 'object') {
+      const body = error.body as ApiErrorResponse
+      if (body.status === 401) {
+        return 'Microsoft Fabric rejected the Entra ID access token (401 Unauthorized). Ensure the token is valid, unexpired, and issued for Power BI / Fabric scopes.'
+      }
+      if (body.details) {
+        return `${error.message} Details: ${
+          typeof body.details === 'string'
+            ? body.details
+            : JSON.stringify(body.details)
+        }`
+      }
     }
     return error.message
   }
@@ -469,20 +484,27 @@ function FabricPage() {
   const [lastRpcResponse, setLastRpcResponse] =
     useState<JsonRpcResponse | null>(null)
 
-  const requestId = useRef(0)
+  const statusRequestId = useRef(0)
+
+  const sanitizeTokenInput = (raw: string): string => {
+    const trimmed = raw.trim()
+    return trimmed.toLowerCase().startsWith('bearer ')
+      ? trimmed.slice(7).trim()
+      : trimmed
+  }
 
   const buildOptionalAuthContext = useCallback(() => {
     const trimmedWs = workspaceId.trim()
-    const trimmedToken = accessTokenOverride.trim()
+    const cleanToken = sanitizeTokenInput(accessTokenOverride)
 
     return {
       ...(trimmedWs ? { workspaceId: trimmedWs } : {}),
-      ...(trimmedToken ? { accessToken: trimmedToken } : {}),
+      ...(cleanToken ? { accessToken: cleanToken } : {}),
     }
   }, [workspaceId, accessTokenOverride])
 
   const loadStatus = useCallback(async () => {
-    const currentRequest = ++requestId.current
+    const currentRequest = ++statusRequestId.current
     setStatusLoading(true)
     setStatusError(null)
 
@@ -491,13 +513,13 @@ function FabricPage() {
         `/organizations/${encodeURIComponent(orgId)}/fabric/status?probe=true`,
       )
 
-      if (currentRequest !== requestId.current) {
+      if (currentRequest !== statusRequestId.current) {
         return
       }
 
       setStatus(data)
     } catch (error) {
-      if (currentRequest !== requestId.current) {
+      if (currentRequest !== statusRequestId.current) {
         return
       }
 
@@ -508,13 +530,13 @@ function FabricPage() {
         ),
       )
     } finally {
-      if (currentRequest === requestId.current) {
+      if (currentRequest === statusRequestId.current) {
         setStatusLoading(false)
       }
     }
   }, [orgId])
 
-  const handleListTools = useCallback(async () => {
+  const syncTools = useCallback(async () => {
     setToolsLoading(true)
     setToolsError(null)
     setToolActionError(null)
@@ -543,8 +565,8 @@ function FabricPage() {
 
       setTools(discovered)
 
-      if (discovered.length > 0 && !selectedToolName.trim()) {
-        setSelectedToolName(discovered[0].name)
+      if (discovered.length > 0) {
+        setSelectedToolName((current) => current.trim() || discovered[0].name)
       }
     } catch (error) {
       setToolsError(
@@ -556,16 +578,24 @@ function FabricPage() {
     } finally {
       setToolsLoading(false)
     }
-  }, [orgId, buildOptionalAuthContext, selectedToolName])
+  }, [orgId, buildOptionalAuthContext])
 
+  // Load connection status once per organization
   useEffect(() => {
     void loadStatus()
-    void handleListTools()
 
     return () => {
-      requestId.current += 1
+      statusRequestId.current += 1
     }
-  }, [loadStatus, handleListTools])
+  }, [loadStatus])
+
+  // Only auto-sync tools if the server already has a default token configured
+  useEffect(() => {
+    if (status?.hasDefaultToken) {
+      void syncTools()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status?.hasDefaultToken])
 
   const filteredTools = useMemo(() => {
     const query = toolFilter.trim().toLowerCase()
@@ -710,6 +740,10 @@ function FabricPage() {
     }
   }
 
+  const hasTokenAvailable =
+    Boolean(status?.hasDefaultToken) ||
+    Boolean(sanitizeTokenInput(accessTokenOverride))
+
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
@@ -740,8 +774,8 @@ function FabricPage() {
 
           <button
             type="button"
-            onClick={() => void handleListTools()}
-            disabled={toolsLoading}
+            onClick={() => void syncTools()}
+            disabled={toolsLoading || !hasTokenAvailable}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
             {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
@@ -787,7 +821,7 @@ function FabricPage() {
               <dd className="mt-1 text-sm font-medium">
                 {status.hasDefaultToken
                   ? 'Yes (Environment)'
-                  : 'No (Provide override)'}
+                  : 'No (Enter Entra token below)'}
               </dd>
             </div>
 
@@ -823,13 +857,14 @@ function FabricPage() {
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Entra / Fabric Access Token Override (optional)
+            Entra / Fabric Access Token{' '}
+            {status?.hasDefaultToken ? '(optional override)' : '(required)'}
           </span>
           <input
             type="password"
             value={accessTokenOverride}
             onChange={(event) => setAccessTokenOverride(event.target.value)}
-            placeholder="Leave blank to use server-configured token"
+            placeholder="Paste Microsoft Entra ID bearer token (without 'Bearer ')"
             autoComplete="off"
             className={fieldClass}
           />
@@ -910,8 +945,9 @@ function FabricPage() {
 
             {!toolsLoading && !toolsError && filteredTools.length === 0 && (
               <p className="py-6 text-center text-sm text-neutral-500">
-                No MCP tools available yet. Click &ldquo;Sync MCP tools&rdquo;
-                or enter a tool name directly on the right.
+                {hasTokenAvailable
+                  ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
+                  : 'Enter a valid Microsoft Entra ID access token above and click "Sync MCP tools".'}
               </p>
             )}
 
@@ -992,7 +1028,7 @@ function FabricPage() {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={executingTool}
+                  disabled={executingTool || !hasTokenAvailable}
                   className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   {executingTool ? 'Executing...' : 'Run tool'}
@@ -1049,7 +1085,7 @@ function FabricPage() {
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={sendingRpc}
+                disabled={sendingRpc || !hasTokenAvailable}
                 className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}

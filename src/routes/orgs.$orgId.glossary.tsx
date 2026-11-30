@@ -62,10 +62,12 @@ type GlossaryTerm = {
 
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
 
-type Membership = {
-  role: Role
-  organization: {
-    id: string
+type MembershipRecord = {
+  id?: string
+  role?: string
+  organizationId?: string
+  organization?: {
+    id?: string
   }
 }
 
@@ -92,18 +94,19 @@ const ROLE_RANK: Record<Role, number> = {
 /* Authentication                                                             */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Reads an access token from common application storage locations.
- *
- * IMPORTANT:
- * Keep this function aligned with the authentication service used by the
- * login flow. If the application uses a different storage key, add it here.
- *
- * HttpOnly cookies cannot be accessed through JavaScript. Applications using
- * HttpOnly cookies must authenticate through credentials: 'include'.
- */
-
 const TOKEN_STORAGE_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+  'auth',
+  'session',
+  'user',
+] as const
+
+const TOKEN_OBJECT_KEYS = [
   'accessToken',
   'access_token',
   'token',
@@ -112,49 +115,65 @@ const TOKEN_STORAGE_KEYS = [
   'jwt',
 ] as const
 
-function extractToken(value: string | null): string | null {
-  if (!value) {
+function extractToken(value: unknown, depth = 0): string | null {
+  if (!value || depth > 4) {
     return null
   }
 
-  const normalized = value.trim()
+  if (typeof value === 'string') {
+    const normalized = value.trim()
 
-  if (!normalized) {
-    return null
-  }
-
-  if (normalized.startsWith('Bearer ')) {
-    return normalized.slice(7).trim() || null
-  }
-
-  try {
-    const parsed: unknown = JSON.parse(normalized)
-
-    if (typeof parsed === 'string') {
-      return extractToken(parsed)
+    if (!normalized) {
+      return null
     }
 
-    if (parsed && typeof parsed === 'object') {
-      const record = parsed as Record<string, unknown>
+    if (normalized.startsWith('Bearer ')) {
+      return normalized.slice(7).trim() || null
+    }
 
-      const candidates = [
-        record.accessToken,
-        record.access_token,
-        record.token,
-        record.jwt,
-      ]
+    if (
+      (normalized.startsWith('{') && normalized.endsWith('}')) ||
+      (normalized.startsWith('"') && normalized.endsWith('"'))
+    ) {
+      try {
+        const parsed: unknown = JSON.parse(normalized)
+        return extractToken(parsed, depth + 1)
+      } catch {
+        return normalized
+      }
+    }
 
-      for (const candidate of candidates) {
-        if (typeof candidate === 'string' && candidate.trim()) {
-          return extractToken(candidate)
+    // Looks like a JWT or opaque bearer token (avoid returning arbitrary short words)
+    if (normalized.split('.').length === 3 || normalized.length >= 20) {
+      return normalized
+    }
+
+    return null
+  }
+
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+
+    for (const key of TOKEN_OBJECT_KEYS) {
+      if (key in record) {
+        const found = extractToken(record[key], depth + 1)
+        if (found) {
+          return found
         }
       }
     }
-  } catch {
-    // The stored value is not JSON. Treat it as a raw token.
+
+    for (const nested of Object.values(record)) {
+      if (nested && typeof nested === 'object') {
+        const found = extractToken(nested, depth + 1)
+        if (found) {
+          return found
+        }
+      }
+    }
   }
 
-  return normalized
+  return null
 }
 
 function getToken(): string | null {
@@ -176,17 +195,33 @@ function getToken(): string | null {
     // Storage may be unavailable in restricted browser environments.
   }
 
+  // 1. Check known keys first
   for (const storage of storages) {
     for (const key of TOKEN_STORAGE_KEYS) {
       try {
         const token = extractToken(storage.getItem(key))
-
         if (token) {
           return token
         }
       } catch {
-        // Continue checking other storage locations.
+        // Ignore storage read errors.
       }
+    }
+  }
+
+  // 2. Fallback: scan remaining keys in case a custom auth library key is used
+  for (const storage of storages) {
+    try {
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i)
+        if (!key) continue
+        const token = extractToken(storage.getItem(key))
+        if (token) {
+          return token
+        }
+      }
+    } catch {
+      // Ignore storage iteration errors.
     }
   }
 
@@ -236,7 +271,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Content-Type', 'application/json')
   }
 
-  if (token) {
+  if (token && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
@@ -248,6 +283,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(url, {
       ...init,
       headers,
+      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -309,13 +345,23 @@ function sortByTerm(first: GlossaryTerm, second: GlossaryTerm): number {
   })
 }
 
-function isRole(value: unknown): value is Role {
-  return (
-    value === 'OWNER' ||
-    value === 'ADMIN' ||
-    value === 'EDITOR' ||
-    value === 'VIEWER'
-  )
+function normalizeRole(value: unknown): Role | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const upper = value.toUpperCase()
+
+  if (
+    upper === 'OWNER' ||
+    upper === 'ADMIN' ||
+    upper === 'EDITOR' ||
+    upper === 'VIEWER'
+  ) {
+    return upper
+  }
+
+  return null
 }
 
 function isApiError(error: unknown): error is ApiError {
@@ -331,6 +377,7 @@ function GlossaryPage() {
 
   const [terms, setTerms] = useState<GlossaryTerm[]>([])
   const [role, setRole] = useState<Role | null>(null)
+  const [roleResolved, setRoleResolved] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -344,8 +391,16 @@ function GlossaryPage() {
 
   const requestId = useRef(0)
 
-  const canEdit = role !== null && ROLE_RANK[role] >= ROLE_RANK.EDITOR
-  const canDelete = role !== null && ROLE_RANK[role] >= ROLE_RANK.ADMIN
+  // Show action controls unless the user is explicitly confirmed as a VIEWER
+  const canEdit =
+    !roleResolved ||
+    role === null ||
+    ROLE_RANK[role] >= ROLE_RANK.EDITOR
+
+  const canDelete =
+    !roleResolved ||
+    role === null ||
+    ROLE_RANK[role] >= ROLE_RANK.ADMIN
 
   /* ------------------------------------------------------------------------ */
   /* Load organization and glossary                                           */
@@ -357,40 +412,58 @@ function GlossaryPage() {
     setLoading(true)
     setLoadError(null)
 
-    try {
-      const [glossaryResult, membershipsResult] = await Promise.all([
-        request<GlossaryTerm[]>(
-          `/organizations/${encodeURIComponent(orgId)}/glossary`,
-        ),
-        request<Membership[]>('/organizations'),
-      ])
+    const [glossaryOutcome, membershipsOutcome] = await Promise.allSettled([
+      request<GlossaryTerm[]>(
+        `/organizations/${encodeURIComponent(orgId)}/glossary`,
+      ),
+      request<MembershipRecord[] | { data?: MembershipRecord[]; items?: MembershipRecord[] }>(
+        '/organizations',
+      ),
+    ])
 
-      if (currentRequest !== requestId.current) {
-        return
-      }
+    if (currentRequest !== requestId.current) {
+      return
+    }
 
+    if (membershipsOutcome.status === 'fulfilled') {
+      const rawMemberships = membershipsOutcome.value
+      const list = Array.isArray(rawMemberships)
+        ? rawMemberships
+        : Array.isArray(rawMemberships?.data)
+          ? rawMemberships.data
+          : Array.isArray(rawMemberships?.items)
+            ? rawMemberships.items
+            : []
+
+      const membership = list.find(
+        (item) =>
+          item.organization?.id === orgId ||
+          item.organizationId === orgId ||
+          item.id === orgId,
+      )
+
+      const parsedRole = normalizeRole(membership?.role)
+      setRole(parsedRole)
+      setRoleResolved(parsedRole !== null)
+    } else {
+      setRole(null)
+      setRoleResolved(false)
+    }
+
+    if (glossaryOutcome.status === 'fulfilled') {
+      const glossaryResult = glossaryOutcome.value
       setTerms(
         Array.isArray(glossaryResult)
           ? [...glossaryResult].sort(sortByTerm)
           : [],
       )
-
-      const membership = Array.isArray(membershipsResult)
-        ? membershipsResult.find((item) => item.organization?.id === orgId)
-        : undefined
-
-      setRole(
-        membership && isRole(membership.role) ? membership.role : null,
-      )
-    } catch (error) {
-      if (currentRequest !== requestId.current) {
-        return
-      }
+    } else {
+      const error = glossaryOutcome.reason
 
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Your access token may be missing or expired. Please sign in again.',
+            'Authentication failed. Your session or access token may be missing or expired. Please sign in again.',
           )
         } else if (error.status === 403) {
           setLoadError(
@@ -404,11 +477,9 @@ function GlossaryPage() {
       } else {
         setLoadError('An unexpected error occurred while loading the glossary.')
       }
-    } finally {
-      if (currentRequest === requestId.current) {
-        setLoading(false)
-      }
     }
+
+    setLoading(false)
   }, [orgId])
 
   useEffect(() => {
@@ -845,7 +916,7 @@ function TermDialog({
       if (isApiError(error)) {
         if (error.status === 401) {
           setError(
-            'Authentication failed. The server rejected the access token. Please sign in again.',
+            'Authentication failed. The server rejected your session or access token. Please sign in again.',
           )
         } else if (error.status === 403) {
           setError('You do not have permission to modify this glossary.')
@@ -1027,7 +1098,7 @@ function DeleteDialog({
       if (isApiError(error)) {
         if (error.status === 401) {
           setError(
-            'Authentication failed. The server rejected the access token. Please sign in again.',
+            'Authentication failed. The server rejected your session or access token. Please sign in again.',
           )
         } else if (error.status === 403) {
           setError('Only administrators can delete glossary terms.')

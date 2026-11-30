@@ -1,55 +1,116 @@
-
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { FormEvent } from 'react'
+import axios from 'axios'
+import type { AxiosError, InternalAxiosRequestConfig } from 'axios'
 
 export const Route = createFileRoute('/orgs/$orgId/glossary')({
   component: GlossaryPage,
 })
 
 /* -------------------------------------------------------------------------- */
-/*  API layer — adapt API_URL / getToken() if your app stores them elsewhere   */
+/* API CONFIGURATION                                                          */
 /* -------------------------------------------------------------------------- */
 
 const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000'
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  'http://localhost:3000'
+
+const api = axios.create({
+  baseURL: `${API_URL}/api/v1`,
+  headers: {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  },
+  timeout: 15000,
+})
+
+/* -------------------------------------------------------------------------- */
+/* JWT AUTHENTICATION                                                         */
+/* -------------------------------------------------------------------------- */
 
 function getToken(): string | null {
-  // Must match the key your login flow uses to store the JWT.
-  return localStorage.getItem('accessToken')
+  if (typeof window === 'undefined') return null
+
+  return (
+    localStorage.getItem('accessToken') ??
+    localStorage.getItem('access_token')
+  )
 }
+
+api.interceptors.request.use(
+  (config: InternalAxiosRequestConfig) => {
+    const token = getToken()
+
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    } else {
+      delete config.headers.Authorization
+    }
+
+    return config
+  },
+  (error) => Promise.reject(error),
+)
+
+api.interceptors.response.use(
+  (response) => response,
+  (error: AxiosError<{ message?: string | string[] }>) => {
+    if (error.response?.status === 401) {
+      // Do not silently remove tokens here.
+      // Your application authentication layer should handle logout
+      // and redirect the user to the login page.
+      window.dispatchEvent(new Event('auth:unauthorized'))
+    }
+
+    return Promise.reject(error)
+  },
+)
+
+/* -------------------------------------------------------------------------- */
+/* API ERROR HANDLING                                                         */
+/* -------------------------------------------------------------------------- */
 
 class ApiError extends Error {
   status: number
+
   constructor(status: number, message: string) {
     super(message)
+    this.name = 'ApiError'
     this.status = status
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  const res = await fetch(`${API_URL}/api/v1${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  })
-  if (res.status === 204) return undefined as T
+function handleApiError(error: unknown): ApiError {
+  if (axios.isAxiosError(error)) {
+    const status = error.response?.status ?? 0
 
-  const body = await res.json().catch(() => null)
-  if (!res.ok) {
-    const raw = body?.message
-    const message = Array.isArray(raw) ? raw.join(', ') : (raw ?? res.statusText)
-    throw new ApiError(res.status, message || `Request failed (${res.status})`)
+    const responseMessage = error.response?.data?.message
+
+    const message = Array.isArray(responseMessage)
+      ? responseMessage.join(', ')
+      : responseMessage ||
+        error.message ||
+        'An unexpected API error occurred.'
+
+    return new ApiError(status, message)
   }
-  return body as T
+
+  if (error instanceof Error) {
+    return new ApiError(0, error.message)
+  }
+
+  return new ApiError(0, 'An unexpected error occurred.')
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Types                                                                      */
+/* TYPES                                                                      */
 /* -------------------------------------------------------------------------- */
 
 type GlossaryTerm = {
@@ -62,30 +123,60 @@ type GlossaryTerm = {
 }
 
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
-type Membership = { role: Role; organization: { id: string } }
 
-const RANK: Record<Role, number> = { VIEWER: 1, EDITOR: 2, ADMIN: 3, OWNER: 4 }
+type Membership = {
+  role: Role
+  organization: {
+    id: string
+  }
+}
 
-const LIMITS = { term: 200, definition: 4000, synonyms: 50 }
+const RANK: Record<Role, number> = {
+  VIEWER: 1,
+  EDITOR: 2,
+  ADMIN: 3,
+  OWNER: 4,
+}
 
-type FormState = { term: string; definition: string; synonyms: string }
-const EMPTY_FORM: FormState = { term: '', definition: '', synonyms: '' }
+const LIMITS = {
+  term: 200,
+  definition: 4000,
+  synonyms: 50,
+}
+
+type FormState = {
+  term: string
+  definition: string
+  synonyms: string
+}
+
+const EMPTY_FORM: FormState = {
+  term: '',
+  definition: '',
+  synonyms: '',
+}
+
+/* -------------------------------------------------------------------------- */
+/* HELPERS                                                                    */
+/* -------------------------------------------------------------------------- */
 
 const parseSynonyms = (raw: string): string[] =>
   Array.from(
     new Set(
       raw
         .split(/[,\n]/)
-        .map((s) => s.trim())
+        .map((value) => value.trim())
         .filter(Boolean),
     ),
   )
 
 const byTerm = (a: GlossaryTerm, b: GlossaryTerm) =>
-  a.term.localeCompare(b.term, undefined, { sensitivity: 'base' })
+  a.term.localeCompare(b.term, undefined, {
+    sensitivity: 'base',
+  })
 
 /* -------------------------------------------------------------------------- */
-/*  Page                                                                       */
+/* GLOSSARY PAGE                                                              */
 /* -------------------------------------------------------------------------- */
 
 function GlossaryPage() {
@@ -93,78 +184,131 @@ function GlossaryPage() {
 
   const [terms, setTerms] = useState<GlossaryTerm[]>([])
   const [role, setRole] = useState<Role | null>(null)
+
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+
   const [search, setSearch] = useState('')
 
   const [editing, setEditing] = useState<GlossaryTerm | 'new' | null>(null)
   const [deleting, setDeleting] = useState<GlossaryTerm | null>(null)
+
   const [toast, setToast] = useState<string | null>(null)
 
-  // If the role could not be loaded we still show the actions; the API enforces permissions.
   const canEdit = role === null || RANK[role] >= RANK.EDITOR
   const canDelete = role === null || RANK[role] >= RANK.ADMIN
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true)
     setLoadError(null)
-    const [glossary, mine] = await Promise.allSettled([
-      request<GlossaryTerm[]>(`/organizations/${orgId}/glossary`),
-      request<Membership[]>(`/organizations`),
-    ])
-    if (glossary.status === 'fulfilled') {
-      setTerms(glossary.value)
-    } else {
-      const err = glossary.reason as ApiError
-      setLoadError(
-        err.status === 401
-          ? 'Your session has expired. Please sign in again.'
-          : err.status === 403
-            ? 'You do not have access to this organization.'
-            : err.message,
+
+    try {
+      const [glossaryResponse, organizationsResponse] =
+        await Promise.all([
+          api.get<GlossaryTerm[]>(
+            `/organizations/${orgId}/glossary`,
+            { signal },
+          ),
+          api.get<Membership[]>('/organizations', { signal }),
+        ])
+
+      setTerms(
+        Array.isArray(glossaryResponse.data)
+          ? glossaryResponse.data
+          : [],
       )
+
+      const membership = organizationsResponse.data.find(
+        (item) => item.organization.id === orgId,
+      )
+
+      setRole(membership?.role ?? null)
+    } catch (error) {
+      if (axios.isCancel(error)) return
+
+      const err = handleApiError(error)
+
+      if (err.status === 401) {
+        setLoadError(
+          'Your session has expired. Please sign in again.',
+        )
+      } else if (err.status === 403) {
+        setLoadError(
+          'You do not have access to this organization.',
+        )
+      } else {
+        setLoadError(err.message)
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false)
+      }
     }
-    if (mine.status === 'fulfilled') {
-      setRole(mine.value.find((m) => m.organization.id === orgId)?.role ?? null)
-    }
-    setLoading(false)
   }, [orgId])
 
   useEffect(() => {
-    void load()
+    const controller = new AbortController()
+
+    void load(controller.signal)
+
+    return () => {
+      controller.abort()
+    }
   }, [load])
 
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), 3500)
-    return () => clearTimeout(t)
+
+    const timer = window.setTimeout(() => {
+      setToast(null)
+    }, 3500)
+
+    return () => window.clearTimeout(timer)
   }, [toast])
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return terms
+    const query = search.trim().toLowerCase()
+
+    if (!query) return terms
+
     return terms.filter(
-      (t) =>
-        t.term.toLowerCase().includes(q) ||
-        t.definition.toLowerCase().includes(q) ||
-        t.synonyms.some((s) => s.toLowerCase().includes(q)),
+      (item) =>
+        item.term.toLowerCase().includes(query) ||
+        item.definition.toLowerCase().includes(query) ||
+        item.synonyms.some((synonym) =>
+          synonym.toLowerCase().includes(query),
+        ),
     )
   }, [terms, search])
 
-  const upsertLocal = (saved: GlossaryTerm) =>
-    setTerms((prev) => [...prev.filter((t) => t.id !== saved.id), saved].sort(byTerm))
+  const upsertLocal = (saved: GlossaryTerm) => {
+    setTerms((previous) =>
+      [
+        ...previous.filter((item) => item.id !== saved.id),
+        saved,
+      ].sort(byTerm),
+    )
+  }
 
   return (
     <div className="mx-auto max-w-5xl p-6">
+
+      {/* HEADER */}
+
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Business Glossary</h1>
+          <h1 className="text-2xl font-semibold">
+            Business Glossary
+          </h1>
+
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Define the vocabulary of your company. Terms and their synonyms are shared with the
-            AI so questions like “net revenue” or “churn” are interpreted the way your business
-            means them.
+            Define the vocabulary of your company. Terms and their
+            synonyms are shared with the AI so questions like
+            "net revenue" or "churn" are interpreted the way your
+            business means them.
           </p>
         </div>
+
         {canEdit && (
           <button
             type="button"
@@ -176,23 +320,35 @@ function GlossaryPage() {
         )}
       </header>
 
+      {/* SEARCH */}
+
       <div className="mb-4 flex items-center gap-3">
         <input
           type="search"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search terms, definitions or synonyms…"
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search terms, definitions or synonyms..."
           aria-label="Search glossary"
           className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
         />
+
         {!loading && !loadError && (
           <span className="text-sm text-neutral-500">
-            {filtered.length} of {terms.length} {terms.length === 1 ? 'term' : 'terms'}
+            {filtered.length} of {terms.length}{' '}
+            {terms.length === 1 ? 'term' : 'terms'}
           </span>
         )}
       </div>
 
-      {loading && <p className="py-12 text-center text-sm text-neutral-500">Loading glossary…</p>}
+      {/* LOADING */}
+
+      {loading && (
+        <p className="py-12 text-center text-sm text-neutral-500">
+          Loading glossary...
+        </p>
+      )}
+
+      {/* ERROR */}
 
       {!loading && loadError && (
         <div
@@ -200,18 +356,29 @@ function GlossaryPage() {
           className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
         >
           <p>{loadError}</p>
-          <button type="button" onClick={() => void load()} className="mt-2 font-medium underline">
+
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="mt-2 font-medium underline"
+          >
             Try again
           </button>
         </div>
       )}
 
+      {/* EMPTY STATE */}
+
       {!loading && !loadError && terms.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No glossary terms yet</p>
+          <p className="font-medium">
+            No glossary terms yet
+          </p>
+
           <p className="mt-1 text-sm text-neutral-500">
             Add your first term to teach the AI your business language.
           </p>
+
           {canEdit && (
             <button
               type="button"
@@ -224,60 +391,80 @@ function GlossaryPage() {
         </div>
       )}
 
+      {/* SEARCH EMPTY STATE */}
+
       {!loading && !loadError && terms.length > 0 && filtered.length === 0 && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          No terms match “{search}”.
+          No terms match "{search}".
         </p>
       )}
 
+      {/* GLOSSARY LIST */}
+
       {!loading && !loadError && filtered.length > 0 && (
         <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {filtered.map((t) => (
-            <li key={t.id} className="flex items-start justify-between gap-4 p-4">
+
+          {filtered.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-start justify-between gap-4 p-4"
+            >
               <div className="min-w-0">
-                <h2 className="font-medium">{t.term}</h2>
+
+                <h2 className="font-medium">
+                  {item.term}
+                </h2>
+
                 <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
-                  {t.definition}
+                  {item.definition}
                 </p>
-                {t.synonyms.length > 0 && (
+
+                {item.synonyms?.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {t.synonyms.map((s) => (
+                    {item.synonyms.map((synonym) => (
                       <span
-                        key={s}
+                        key={synonym}
                         className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                       >
-                        {s}
+                        {synonym}
                       </span>
                     ))}
                   </div>
                 )}
               </div>
+
               {(canEdit || canDelete) && (
                 <div className="flex shrink-0 gap-2">
+
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => setEditing(t)}
+                      onClick={() => setEditing(item)}
                       className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     >
                       Edit
                     </button>
                   )}
+
                   {canDelete && (
                     <button
                       type="button"
-                      onClick={() => setDeleting(t)}
+                      onClick={() => setDeleting(item)}
                       className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                     >
                       Delete
                     </button>
                   )}
+
                 </div>
               )}
             </li>
           ))}
+
         </ul>
       )}
+
+      {/* CREATE / EDIT DIALOG */}
 
       {editing && (
         <TermDialog
@@ -287,10 +474,17 @@ function GlossaryPage() {
           onSaved={(saved, created) => {
             upsertLocal(saved)
             setEditing(null)
-            setToast(created ? `“${saved.term}” added.` : `“${saved.term}” updated.`)
+
+            setToast(
+              created
+                ? `"${saved.term}" added.`
+                : `"${saved.term}" updated.`,
+            )
           }}
         />
       )}
+
+      {/* DELETE DIALOG */}
 
       {deleting && (
         <DeleteDialog
@@ -298,12 +492,19 @@ function GlossaryPage() {
           term={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={() => {
-            setTerms((prev) => prev.filter((t) => t.id !== deleting.id))
-            setToast(`“${deleting.term}” deleted.`)
+            setTerms((previous) =>
+              previous.filter(
+                (item) => item.id !== deleting.id,
+              ),
+            )
+
+            setToast(`"${deleting.term}" deleted.`)
             setDeleting(null)
           }}
         />
       )}
+
+      {/* TOAST */}
 
       {toast && (
         <div
@@ -313,12 +514,13 @@ function GlossaryPage() {
           {toast}
         </div>
       )}
+
     </div>
   )
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Dialogs                                                                    */
+/* MODAL                                                                       */
 /* -------------------------------------------------------------------------- */
 
 function Modal({
@@ -331,15 +533,27 @@ function Modal({
   children: React.ReactNode
 }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKey)
+
+    return () => {
+      window.removeEventListener('keydown', handleKey)
+    }
   }, [onClose])
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
     >
       <div
         role="dialog"
@@ -347,12 +561,19 @@ function Modal({
         aria-label={title}
         className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl dark:bg-neutral-900"
       >
-        <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+        <h2 className="mb-4 text-lg font-semibold">
+          {title}
+        </h2>
+
         {children}
       </div>
     </div>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* CREATE / EDIT TERM DIALOG                                                  */
+/* -------------------------------------------------------------------------- */
 
 function TermDialog({
   orgId,
@@ -367,52 +588,96 @@ function TermDialog({
 }) {
   const [form, setForm] = useState<FormState>(
     term
-      ? { term: term.term, definition: term.definition, synonyms: term.synonyms.join(', ') }
+      ? {
+          term: term.term,
+          definition: term.definition,
+          synonyms: term.synonyms.join(', '),
+        }
       : EMPTY_FORM,
   )
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
   const firstField = useRef<HTMLInputElement>(null)
 
-  useEffect(() => firstField.current?.focus(), [])
+  useEffect(() => {
+    firstField.current?.focus()
+  }, [])
 
   const synonyms = parseSynonyms(form.synonyms)
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+
     const name = form.term.trim()
     const definition = form.definition.trim()
-    if (!name) return setError('Term is required.')
-    if (!definition) return setError('Definition is required.')
-    if (name.length > LIMITS.term) return setError(`Term must be at most ${LIMITS.term} characters.`)
-    if (definition.length > LIMITS.definition)
-      return setError(`Definition must be at most ${LIMITS.definition} characters.`)
-    if (synonyms.length > LIMITS.synonyms)
-      return setError(`At most ${LIMITS.synonyms} synonyms are allowed.`)
+
+    if (!name) {
+      setError('Term is required.')
+      return
+    }
+
+    if (!definition) {
+      setError('Definition is required.')
+      return
+    }
+
+    if (name.length > LIMITS.term) {
+      setError(
+        `Term must be at most ${LIMITS.term} characters.`,
+      )
+      return
+    }
+
+    if (definition.length > LIMITS.definition) {
+      setError(
+        `Definition must be at most ${LIMITS.definition} characters.`,
+      )
+      return
+    }
+
+    if (synonyms.length > LIMITS.synonyms) {
+      setError(
+        `At most ${LIMITS.synonyms} synonyms are allowed.`,
+      )
+      return
+    }
 
     setSaving(true)
     setError(null)
+
     try {
-      const payload = JSON.stringify({ term: name, definition, synonyms })
-      const saved = term
-        ? await request<GlossaryTerm>(`/organizations/${orgId}/glossary/${term.id}`, {
-            method: 'PATCH',
-            body: payload,
-          })
-        : await request<GlossaryTerm>(`/organizations/${orgId}/glossary`, {
-            method: 'POST',
-            body: payload,
-          })
-      onSaved(saved, !term)
-    } catch (err) {
-      const e = err as ApiError
-      setError(
-        e.status === 409
-          ? `A term named “${name}” already exists.`
-          : e.status === 403
-            ? 'You do not have permission to change the glossary.'
-            : e.message,
-      )
+      const payload = {
+        term: name,
+        definition,
+        synonyms,
+      }
+
+      const response = term
+        ? await api.patch<GlossaryTerm>(
+            `/organizations/${orgId}/glossary/${term.id}`,
+            payload,
+          )
+        : await api.post<GlossaryTerm>(
+            `/organizations/${orgId}/glossary`,
+            payload,
+          )
+
+      onSaved(response.data, !term)
+    } catch (error) {
+      const err = handleApiError(error)
+
+      if (err.status === 401) {
+        setError('Your session has expired. Please sign in again.')
+      } else if (err.status === 403) {
+        setError('You do not have permission to change the glossary.')
+      } else if (err.status === 409) {
+        setError(`A term named "${name}" already exists.`)
+      } else {
+        setError(err.message)
+      }
+
       setSaving(false)
     }
   }
@@ -421,14 +686,29 @@ function TermDialog({
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
   return (
-    <Modal title={term ? 'Edit term' : 'New term'} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
+    <Modal
+      title={term ? 'Edit term' : 'New term'}
+      onClose={onClose}
+    >
+      <form
+        onSubmit={submit}
+        className="space-y-4"
+      >
+
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Term</span>
+          <span className="mb-1 block font-medium">
+            Term
+          </span>
+
           <input
             ref={firstField}
             value={form.term}
-            onChange={(e) => setForm({ ...form, term: e.target.value })}
+            onChange={(event) =>
+              setForm({
+                ...form,
+                term: event.target.value,
+              })
+            }
             maxLength={LIMITS.term}
             placeholder="e.g. Net Revenue"
             className={field}
@@ -436,42 +716,65 @@ function TermDialog({
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Definition</span>
+          <span className="mb-1 block font-medium">
+            Definition
+          </span>
+
           <textarea
             value={form.definition}
-            onChange={(e) => setForm({ ...form, definition: e.target.value })}
+            onChange={(event) =>
+              setForm({
+                ...form,
+                definition: event.target.value,
+              })
+            }
             maxLength={LIMITS.definition}
             rows={5}
             placeholder="What does this term mean in your business?"
             className={field}
           />
+
           <span className="mt-1 block text-right text-xs text-neutral-500">
             {form.definition.length}/{LIMITS.definition}
           </span>
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Synonyms</span>
+          <span className="mb-1 block font-medium">
+            Synonyms
+          </span>
+
           <input
             value={form.synonyms}
-            onChange={(e) => setForm({ ...form, synonyms: e.target.value })}
+            onChange={(event) =>
+              setForm({
+                ...form,
+                synonyms: event.target.value,
+              })
+            }
             placeholder="Comma-separated, e.g. sales, turnover"
             className={field}
           />
+
           {synonyms.length > 0 && (
             <span className="mt-1 block text-xs text-neutral-500">
-              {synonyms.length} {synonyms.length === 1 ? 'synonym' : 'synonyms'}
+              {synonyms.length}{' '}
+              {synonyms.length === 1 ? 'synonym' : 'synonyms'}
             </span>
           )}
         </label>
 
         {error && (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <p
+            role="alert"
+            className="text-sm text-red-600 dark:text-red-400"
+          >
             {error}
           </p>
         )}
 
         <div className="flex justify-end gap-2 pt-2">
+
           <button
             type="button"
             onClick={onClose}
@@ -480,18 +783,28 @@ function TermDialog({
           >
             Cancel
           </button>
+
           <button
             type="submit"
             disabled={saving}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            {saving ? 'Saving…' : term ? 'Save changes' : 'Add term'}
+            {saving
+              ? 'Saving...'
+              : term
+                ? 'Save changes'
+                : 'Add term'}
           </button>
+
         </div>
       </form>
     </Modal>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* DELETE TERM DIALOG                                                         */
+/* -------------------------------------------------------------------------- */
 
 function DeleteDialog({
   orgId,
@@ -510,28 +823,49 @@ function DeleteDialog({
   const confirm = async () => {
     setBusy(true)
     setError(null)
+
     try {
-      await request<void>(`/organizations/${orgId}/glossary/${term.id}`, { method: 'DELETE' })
+      await api.delete(
+        `/organizations/${orgId}/glossary/${term.id}`,
+      )
+
       onDeleted()
-    } catch (err) {
-      const e = err as ApiError
-      setError(e.status === 403 ? 'Only admins can delete glossary terms.' : e.message)
+    } catch (error) {
+      const err = handleApiError(error)
+
+      if (err.status === 401) {
+        setError('Your session has expired. Please sign in again.')
+      } else if (err.status === 403) {
+        setError('Only admins can delete glossary terms.')
+      } else {
+        setError(err.message)
+      }
+
       setBusy(false)
     }
   }
 
   return (
-    <Modal title="Delete term" onClose={onClose}>
+    <Modal
+      title="Delete term"
+      onClose={onClose}
+    >
       <p className="text-sm">
-        Delete <strong>{term.term}</strong>? The AI will no longer use this definition. This
-        action cannot be undone.
+        Delete <strong>{term.term}</strong>? The AI will no longer
+        use this definition. This action cannot be undone.
       </p>
+
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+        <p
+          role="alert"
+          className="mt-3 text-sm text-red-600 dark:text-red-400"
+        >
           {error}
         </p>
       )}
+
       <div className="mt-5 flex justify-end gap-2">
+
         <button
           type="button"
           onClick={onClose}
@@ -540,14 +874,16 @@ function DeleteDialog({
         >
           Cancel
         </button>
+
         <button
           type="button"
           onClick={() => void confirm()}
           disabled={busy}
           className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
         >
-          {busy ? 'Deleting…' : 'Delete'}
+          {busy ? 'Deleting...' : 'Delete'}
         </button>
+
       </div>
     </Modal>
   )

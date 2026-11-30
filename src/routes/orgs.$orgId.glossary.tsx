@@ -1,5 +1,12 @@
+
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { FormEvent } from 'react'
 
 export const Route = createFileRoute('/orgs/$orgId/glossary')({
@@ -7,49 +14,43 @@ export const Route = createFileRoute('/orgs/$orgId/glossary')({
 })
 
 /* -------------------------------------------------------------------------- */
-/*  API layer — adapt API_URL / getToken() if your app stores them elsewhere   */
+/* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL =
-  (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000'
+const API_URL = (
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  'http://localhost:3000'
+).replace(/\/+$/, '')
 
-function getToken(): string | null {
-  // Must match the key your login flow uses to store the JWT.
-  return localStorage.getItem('accessToken')
+const API_PREFIX = '/api/v1'
+
+const LIMITS = {
+  term: 200,
+  definition: 4000,
+  synonyms: 50,
+} as const
+
+/* -------------------------------------------------------------------------- */
+/* API types                                                                   */
+/* -------------------------------------------------------------------------- */
+
+type ApiErrorResponse = {
+  message?: string | string[]
+  error?: string
+  statusCode?: number
 }
 
 class ApiError extends Error {
-  status: number
-  constructor(status: number, message: string) {
+  readonly status: number
+  readonly body: unknown
+
+  constructor(status: number, message: string, body?: unknown) {
     super(message)
+    this.name = 'ApiError'
     this.status = status
+    this.body = body
   }
 }
-
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
-  const res = await fetch(`${API_URL}/api/v1${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  })
-  if (res.status === 204) return undefined as T
-
-  const body = await res.json().catch(() => null)
-  if (!res.ok) {
-    const raw = body?.message
-    const message = Array.isArray(raw) ? raw.join(', ') : (raw ?? res.statusText)
-    throw new ApiError(res.status, message || `Request failed (${res.status})`)
-  }
-  return body as T
-}
-
-/* -------------------------------------------------------------------------- */
-/*  Types                                                                      */
-/* -------------------------------------------------------------------------- */
 
 type GlossaryTerm = {
   id: string
@@ -61,30 +62,285 @@ type GlossaryTerm = {
 }
 
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
-type Membership = { role: Role; organization: { id: string } }
 
-const RANK: Record<Role, number> = { VIEWER: 1, EDITOR: 2, ADMIN: 3, OWNER: 4 }
+type Membership = {
+  role: Role
+  organization: {
+    id: string
+  }
+}
 
-const LIMITS = { term: 200, definition: 4000, synonyms: 50 }
+type FormState = {
+  term: string
+  definition: string
+  synonyms: string
+}
 
-type FormState = { term: string; definition: string; synonyms: string }
-const EMPTY_FORM: FormState = { term: '', definition: '', synonyms: '' }
+const EMPTY_FORM: FormState = {
+  term: '',
+  definition: '',
+  synonyms: '',
+}
 
-const parseSynonyms = (raw: string): string[] =>
-  Array.from(
+const ROLE_RANK: Record<Role, number> = {
+  VIEWER: 1,
+  EDITOR: 2,
+  ADMIN: 3,
+  OWNER: 4,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Authentication                                                             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Reads an access token from common application storage locations.
+ *
+ * IMPORTANT:
+ * Keep this function aligned with the authentication service used by the
+ * login flow. If the application uses a different storage key, add it here.
+ *
+ * HttpOnly cookies cannot be accessed through JavaScript. Applications using
+ * HttpOnly cookies must authenticate through credentials: 'include'.
+ */
+
+const TOKEN_STORAGE_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+] as const
+
+function extractToken(value: string | null): string | null {
+  if (!value) {
+    return null
+  }
+
+  const normalized = value.trim()
+
+  if (!normalized) {
+    return null
+  }
+
+  if (normalized.startsWith('Bearer ')) {
+    return normalized.slice(7).trim() || null
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(normalized)
+
+    if (typeof parsed === 'string') {
+      return extractToken(parsed)
+    }
+
+    if (parsed && typeof parsed === 'object') {
+      const record = parsed as Record<string, unknown>
+
+      const candidates = [
+        record.accessToken,
+        record.access_token,
+        record.token,
+        record.jwt,
+      ]
+
+      for (const candidate of candidates) {
+        if (typeof candidate === 'string' && candidate.trim()) {
+          return extractToken(candidate)
+        }
+      }
+    }
+  } catch {
+    // The stored value is not JSON. Treat it as a raw token.
+  }
+
+  return normalized
+}
+
+function getToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  const storages: Storage[] = []
+
+  try {
+    storages.push(window.localStorage)
+  } catch {
+    // Storage may be unavailable in restricted browser environments.
+  }
+
+  try {
+    storages.push(window.sessionStorage)
+  } catch {
+    // Storage may be unavailable in restricted browser environments.
+  }
+
+  for (const storage of storages) {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      try {
+        const token = extractToken(storage.getItem(key))
+
+        if (token) {
+          return token
+        }
+      } catch {
+        // Continue checking other storage locations.
+      }
+    }
+  }
+
+  return null
+}
+
+/* -------------------------------------------------------------------------- */
+/* HTTP client                                                                */
+/* -------------------------------------------------------------------------- */
+
+function getErrorMessage(
+  body: unknown,
+  fallback: string,
+): string {
+  if (!body || typeof body !== 'object') {
+    return fallback
+  }
+
+  const response = body as ApiErrorResponse
+
+  if (Array.isArray(response.message)) {
+    return response.message.join(', ')
+  }
+
+  if (typeof response.message === 'string' && response.message.trim()) {
+    return response.message
+  }
+
+  if (typeof response.error === 'string' && response.error.trim()) {
+    return response.error
+  }
+
+  return fallback
+}
+
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const token = getToken()
+
+  const headers = new Headers(init.headers)
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
+
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  const url = `${API_URL}${API_PREFIX}${path}`
+
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      cache: 'no-store',
+    })
+  } catch {
+    throw new ApiError(
+      0,
+      'Unable to connect to the server. Check your network connection and API URL.',
+    )
+  }
+
+  if (response.status === 204) {
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        response.statusText || 'Request failed.',
+      )
+    }
+
+    return undefined as T
+  }
+
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let body: unknown = null
+
+  if (contentType.includes('application/json')) {
+    body = await response.json().catch(() => null)
+  } else {
+    body = await response.text().catch(() => null)
+  }
+
+  if (!response.ok) {
+    const fallback =
+      response.statusText ||
+      `Request failed with status ${response.status}.`
+
+    throw new ApiError(
+      response.status,
+      getErrorMessage(body, fallback),
+      body,
+    )
+  }
+
+  return body as T
+}
+
+/* -------------------------------------------------------------------------- */
+/* Utilities                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function parseSynonyms(raw: string): string[] {
+  return Array.from(
     new Set(
       raw
         .split(/[,\n]/)
-        .map((s) => s.trim())
+        .map((value) => value.trim())
         .filter(Boolean),
     ),
   )
+}
 
-const byTerm = (a: GlossaryTerm, b: GlossaryTerm) =>
-  a.term.localeCompare(b.term, undefined, { sensitivity: 'base' })
+function sortByTerm(
+  first: GlossaryTerm,
+  second: GlossaryTerm,
+): number {
+  return first.term.localeCompare(
+    second.term,
+    undefined,
+    { sensitivity: 'base' },
+  )
+}
+
+function isRole(value: unknown): value is Role {
+  return (
+    value === 'OWNER' ||
+    value === 'ADMIN' ||
+    value === 'EDITOR' ||
+    value === 'VIEWER'
+  )
+}
+
+function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError
+}
 
 /* -------------------------------------------------------------------------- */
-/*  Page                                                                       */
+/* Glossary page                                                              */
 /* -------------------------------------------------------------------------- */
 
 function GlossaryPage() {
@@ -92,78 +348,173 @@ function GlossaryPage() {
 
   const [terms, setTerms] = useState<GlossaryTerm[]>([])
   const [role, setRole] = useState<Role | null>(null)
+
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+
   const [search, setSearch] = useState('')
 
   const [editing, setEditing] = useState<GlossaryTerm | 'new' | null>(null)
   const [deleting, setDeleting] = useState<GlossaryTerm | null>(null)
+
   const [toast, setToast] = useState<string | null>(null)
 
-  // If the role could not be loaded we still show the actions; the API enforces permissions.
-  const canEdit = role === null || RANK[role] >= RANK.EDITOR
-  const canDelete = role === null || RANK[role] >= RANK.ADMIN
+  const requestId = useRef(0)
+
+  const canEdit =
+    role !== null && ROLE_RANK[role] >= ROLE_RANK.EDITOR
+
+  const canDelete =
+    role !== null && ROLE_RANK[role] >= ROLE_RANK.ADMIN
+
+  /* ------------------------------------------------------------------------ */
+  /* Load organization and glossary                                           */
+  /* ------------------------------------------------------------------------ */
 
   const load = useCallback(async () => {
+    const currentRequest = ++requestId.current
+
     setLoading(true)
     setLoadError(null)
-    const [glossary, mine] = await Promise.allSettled([
-      request<GlossaryTerm[]>(`/organizations/${orgId}/glossary`),
-      request<Membership[]>(`/organizations`),
-    ])
-    if (glossary.status === 'fulfilled') {
-      setTerms(glossary.value)
-    } else {
-      const err = glossary.reason as ApiError
-      setLoadError(
-        err.status === 401
-          ? 'Your session has expired. Please sign in again.'
-          : err.status === 403
-            ? 'You do not have access to this organization.'
-            : err.message,
+
+    try {
+      const [glossaryResult, membershipsResult] = await Promise.all([
+        request<GlossaryTerm[]>(
+          `/organizations/${encodeURIComponent(orgId)}/glossary`,
+        ),
+        request<Membership[]>('/organizations'),
+      ])
+
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      setTerms(
+        Array.isArray(glossaryResult)
+          ? [...glossaryResult].sort(sortByTerm)
+          : [],
       )
+
+      const membership = Array.isArray(membershipsResult)
+        ? membershipsResult.find(
+            (item) => item.organization?.id === orgId,
+          )
+        : undefined
+
+      setRole(
+        membership && isRole(membership.role)
+          ? membership.role
+          : null,
+      )
+    } catch (error) {
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setLoadError(
+            'Authentication failed. Your access token may be missing or expired. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setLoadError(
+            'You do not have permission to access this organization.',
+          )
+        } else {
+          setLoadError(error.message)
+        }
+      } else {
+        setLoadError(
+          'An unexpected error occurred while loading the glossary.',
+        )
+      }
+    } finally {
+      if (currentRequest === requestId.current) {
+        setLoading(false)
+      }
     }
-    if (mine.status === 'fulfilled') {
-      setRole(mine.value.find((m) => m.organization.id === orgId)?.role ?? null)
-    }
-    setLoading(false)
   }, [orgId])
 
   useEffect(() => {
     void load()
+
+    return () => {
+      requestId.current += 1
+    }
   }, [load])
 
+  /* ------------------------------------------------------------------------ */
+  /* Toast                                                                    */
+  /* ------------------------------------------------------------------------ */
+
   useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 3500)
-    return () => clearTimeout(t)
+    if (!toast) {
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setToast(null)
+    }, 3500)
+
+    return () => {
+      window.clearTimeout(timeout)
+    }
   }, [toast])
 
+  /* ------------------------------------------------------------------------ */
+  /* Search                                                                   */
+  /* ------------------------------------------------------------------------ */
+
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return terms
-    return terms.filter(
-      (t) =>
-        t.term.toLowerCase().includes(q) ||
-        t.definition.toLowerCase().includes(q) ||
-        t.synonyms.some((s) => s.toLowerCase().includes(q)),
-    )
+    const query = search.trim().toLowerCase()
+
+    if (!query) {
+      return terms
+    }
+
+    return terms.filter((item) => {
+      return (
+        item.term.toLowerCase().includes(query) ||
+        item.definition.toLowerCase().includes(query) ||
+        item.synonyms.some((synonym) =>
+          synonym.toLowerCase().includes(query),
+        )
+      )
+    })
   }, [terms, search])
 
-  const upsertLocal = (saved: GlossaryTerm) =>
-    setTerms((prev) => [...prev.filter((t) => t.id !== saved.id), saved].sort(byTerm))
+  /* ------------------------------------------------------------------------ */
+  /* Local state updates                                                      */
+  /* ------------------------------------------------------------------------ */
+
+  const upsertLocal = useCallback((saved: GlossaryTerm) => {
+    setTerms((previous) =>
+      [
+        ...previous.filter((item) => item.id !== saved.id),
+        saved,
+      ].sort(sortByTerm),
+    )
+  }, [])
+
+  /* ------------------------------------------------------------------------ */
+  /* Render                                                                   */
+  /* ------------------------------------------------------------------------ */
 
   return (
-    <div className="mx-auto max-w-5xl p-6">
+    <main className="mx-auto max-w-5xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Business Glossary</h1>
+          <h1 className="text-2xl font-semibold">
+            Business Glossary
+          </h1>
+
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Define the vocabulary of your company. Terms and their synonyms are shared with the
-            AI so questions like “net revenue” or “churn” are interpreted the way your business
-            means them.
+            Define your company's business vocabulary. Terms and synonyms
+            are shared with the AI so that concepts such as "net revenue"
+            or "churn" are interpreted according to your business rules.
           </p>
         </div>
+
         {canEdit && (
           <button
             type="button"
@@ -179,19 +530,25 @@ function GlossaryPage() {
         <input
           type="search"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search terms, definitions or synonyms…"
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Search terms, definitions or synonyms..."
           aria-label="Search glossary"
           className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
         />
+
         {!loading && !loadError && (
           <span className="text-sm text-neutral-500">
-            {filtered.length} of {terms.length} {terms.length === 1 ? 'term' : 'terms'}
+            {filtered.length} of {terms.length}{' '}
+            {terms.length === 1 ? 'term' : 'terms'}
           </span>
         )}
       </div>
 
-      {loading && <p className="py-12 text-center text-sm text-neutral-500">Loading glossary…</p>}
+      {loading && (
+        <p className="py-12 text-center text-sm text-neutral-500">
+          Loading glossary...
+        </p>
+      )}
 
       {!loading && loadError && (
         <div
@@ -199,7 +556,12 @@ function GlossaryPage() {
           className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
         >
           <p>{loadError}</p>
-          <button type="button" onClick={() => void load()} className="mt-2 font-medium underline">
+
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="mt-2 font-medium underline"
+          >
             Try again
           </button>
         </div>
@@ -207,10 +569,14 @@ function GlossaryPage() {
 
       {!loading && !loadError && terms.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No glossary terms yet</p>
-          <p className="mt-1 text-sm text-neutral-500">
-            Add your first term to teach the AI your business language.
+          <p className="font-medium">
+            No glossary terms yet
           </p>
+
+          <p className="mt-1 text-sm text-neutral-500">
+            Add your first term to teach the AI your business vocabulary.
+          </p>
+
           {canEdit && (
             <button
               type="button"
@@ -225,47 +591,56 @@ function GlossaryPage() {
 
       {!loading && !loadError && terms.length > 0 && filtered.length === 0 && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          No terms match “{search}”.
+          No terms match "{search}".
         </p>
       )}
 
       {!loading && !loadError && filtered.length > 0 && (
         <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {filtered.map((t) => (
-            <li key={t.id} className="flex items-start justify-between gap-4 p-4">
+          {filtered.map((item) => (
+            <li
+              key={item.id}
+              className="flex items-start justify-between gap-4 p-4"
+            >
               <div className="min-w-0">
-                <h2 className="font-medium">{t.term}</h2>
+                <h2 className="font-medium">
+                  {item.term}
+                </h2>
+
                 <p className="mt-1 whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
-                  {t.definition}
+                  {item.definition}
                 </p>
-                {t.synonyms.length > 0 && (
+
+                {item.synonyms.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {t.synonyms.map((s) => (
+                    {item.synonyms.map((synonym) => (
                       <span
-                        key={s}
+                        key={synonym}
                         className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
                       >
-                        {s}
+                        {synonym}
                       </span>
                     ))}
                   </div>
                 )}
               </div>
+
               {(canEdit || canDelete) && (
                 <div className="flex shrink-0 gap-2">
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => setEditing(t)}
+                      onClick={() => setEditing(item)}
                       className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     >
                       Edit
                     </button>
                   )}
+
                   {canDelete && (
                     <button
                       type="button"
-                      onClick={() => setDeleting(t)}
+                      onClick={() => setDeleting(item)}
                       className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                     >
                       Delete
@@ -286,7 +661,12 @@ function GlossaryPage() {
           onSaved={(saved, created) => {
             upsertLocal(saved)
             setEditing(null)
-            setToast(created ? `“${saved.term}” added.` : `“${saved.term}” updated.`)
+
+            setToast(
+              created
+                ? `"${saved.term}" added successfully.`
+                : `"${saved.term}" updated successfully.`,
+            )
           }}
         />
       )}
@@ -297,8 +677,11 @@ function GlossaryPage() {
           term={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={() => {
-            setTerms((prev) => prev.filter((t) => t.id !== deleting.id))
-            setToast(`“${deleting.term}” deleted.`)
+            setTerms((previous) =>
+              previous.filter((item) => item.id !== deleting.id),
+            )
+
+            setToast(`"${deleting.term}" deleted successfully.`)
             setDeleting(null)
           }}
         />
@@ -312,12 +695,12 @@ function GlossaryPage() {
           {toast}
         </div>
       )}
-    </div>
+    </main>
   )
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Dialogs                                                                    */
+/* Modal                                                                      */
 /* -------------------------------------------------------------------------- */
 
 function Modal({
@@ -330,15 +713,27 @@ function Modal({
   children: React.ReactNode
 }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
   }, [onClose])
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
     >
       <div
         role="dialog"
@@ -346,12 +741,19 @@ function Modal({
         aria-label={title}
         className="w-full max-w-lg rounded-lg bg-white p-6 shadow-xl dark:bg-neutral-900"
       >
-        <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+        <h2 className="mb-4 text-lg font-semibold">
+          {title}
+        </h2>
+
         {children}
       </div>
     </div>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* Create and edit dialog                                                     */
+/* -------------------------------------------------------------------------- */
 
 function TermDialog({
   orgId,
@@ -366,106 +768,211 @@ function TermDialog({
 }) {
   const [form, setForm] = useState<FormState>(
     term
-      ? { term: term.term, definition: term.definition, synonyms: term.synonyms.join(', ') }
+      ? {
+          term: term.term,
+          definition: term.definition,
+          synonyms: term.synonyms.join(', '),
+        }
       : EMPTY_FORM,
   )
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
   const firstField = useRef<HTMLInputElement>(null)
 
-  useEffect(() => firstField.current?.focus(), [])
+  useEffect(() => {
+    firstField.current?.focus()
+  }, [])
 
-  const synonyms = parseSynonyms(form.synonyms)
+  const synonyms = useMemo(
+    () => parseSynonyms(form.synonyms),
+    [form.synonyms],
+  )
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (saving) {
+      return
+    }
+
     const name = form.term.trim()
     const definition = form.definition.trim()
-    if (!name) return setError('Term is required.')
-    if (!definition) return setError('Definition is required.')
-    if (name.length > LIMITS.term) return setError(`Term must be at most ${LIMITS.term} characters.`)
-    if (definition.length > LIMITS.definition)
-      return setError(`Definition must be at most ${LIMITS.definition} characters.`)
-    if (synonyms.length > LIMITS.synonyms)
-      return setError(`At most ${LIMITS.synonyms} synonyms are allowed.`)
+
+    if (!name) {
+      setError('Term is required.')
+      return
+    }
+
+    if (!definition) {
+      setError('Definition is required.')
+      return
+    }
+
+    if (name.length > LIMITS.term) {
+      setError(`Term must be at most ${LIMITS.term} characters.`)
+      return
+    }
+
+    if (definition.length > LIMITS.definition) {
+      setError(
+        `Definition must be at most ${LIMITS.definition} characters.`,
+      )
+      return
+    }
+
+    if (synonyms.length > LIMITS.synonyms) {
+      setError(
+        `A maximum of ${LIMITS.synonyms} synonyms is allowed.`,
+      )
+      return
+    }
 
     setSaving(true)
     setError(null)
+
     try {
-      const payload = JSON.stringify({ term: name, definition, synonyms })
+      const payload = {
+        term: name,
+        definition,
+        synonyms,
+      }
+
       const saved = term
-        ? await request<GlossaryTerm>(`/organizations/${orgId}/glossary/${term.id}`, {
-            method: 'PATCH',
-            body: payload,
-          })
-        : await request<GlossaryTerm>(`/organizations/${orgId}/glossary`, {
-            method: 'POST',
-            body: payload,
-          })
+        ? await request<GlossaryTerm>(
+            `/organizations/${encodeURIComponent(orgId)}/glossary/${encodeURIComponent(term.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify(payload),
+            },
+          )
+        : await request<GlossaryTerm>(
+            `/organizations/${encodeURIComponent(orgId)}/glossary`,
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            },
+          )
+
       onSaved(saved, !term)
-    } catch (err) {
-      const e = err as ApiError
-      setError(
-        e.status === 409
-          ? `A term named “${name}” already exists.`
-          : e.status === 403
-            ? 'You do not have permission to change the glossary.'
-            : e.message,
-      )
+    } catch (error) {
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setError(
+            'Authentication failed. The server rejected the access token. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setError(
+            'You do not have permission to modify this glossary.',
+          )
+        } else if (error.status === 409 || error.status === 500) {
+          setError(
+            error.status === 409
+              ? `A term named "${name}" already exists.`
+              : error.message,
+          )
+        } else {
+          setError(error.message)
+        }
+      } else {
+        setError(
+          'An unexpected error occurred while saving the glossary term.',
+        )
+      }
+
       setSaving(false)
     }
   }
 
-  const field =
-    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
-
   return (
-    <Modal title={term ? 'Edit term' : 'New term'} onClose={onClose}>
-      <form onSubmit={submit} className="space-y-4">
+    <Modal
+      title={term ? 'Edit term' : 'New term'}
+      onClose={onClose}
+    >
+      <form
+        onSubmit={submit}
+        className="space-y-4"
+      >
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Term</span>
+          <span className="mb-1 block font-medium">
+            Term
+          </span>
+
           <input
             ref={firstField}
             value={form.term}
-            onChange={(e) => setForm({ ...form, term: e.target.value })}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                term: event.target.value,
+              }))
+            }
             maxLength={LIMITS.term}
             placeholder="e.g. Net Revenue"
-            className={field}
+            required
+            className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Definition</span>
+          <span className="mb-1 block font-medium">
+            Definition
+          </span>
+
           <textarea
             value={form.definition}
-            onChange={(e) => setForm({ ...form, definition: e.target.value })}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                definition: event.target.value,
+              }))
+            }
             maxLength={LIMITS.definition}
             rows={5}
             placeholder="What does this term mean in your business?"
-            className={field}
+            required
+            className={fieldClass}
           />
+
           <span className="mt-1 block text-right text-xs text-neutral-500">
             {form.definition.length}/{LIMITS.definition}
           </span>
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Synonyms</span>
+          <span className="mb-1 block font-medium">
+            Synonyms
+          </span>
+
           <input
             value={form.synonyms}
-            onChange={(e) => setForm({ ...form, synonyms: e.target.value })}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                synonyms: event.target.value,
+              }))
+            }
             placeholder="Comma-separated, e.g. sales, turnover"
-            className={field}
+            className={fieldClass}
           />
+
           {synonyms.length > 0 && (
             <span className="mt-1 block text-xs text-neutral-500">
-              {synonyms.length} {synonyms.length === 1 ? 'synonym' : 'synonyms'}
+              {synonyms.length}{' '}
+              {synonyms.length === 1 ? 'synonym' : 'synonyms'}
             </span>
           )}
         </label>
 
         {error && (
-          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          <p
+            role="alert"
+            className="text-sm text-red-600 dark:text-red-400"
+          >
             {error}
           </p>
         )}
@@ -479,18 +986,27 @@ function TermDialog({
           >
             Cancel
           </button>
+
           <button
             type="submit"
             disabled={saving}
             className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            {saving ? 'Saving…' : term ? 'Save changes' : 'Add term'}
+            {saving
+              ? 'Saving...'
+              : term
+                ? 'Save changes'
+                : 'Add term'}
           </button>
         </div>
       </form>
     </Modal>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* Delete dialog                                                              */
+/* -------------------------------------------------------------------------- */
 
 function DeleteDialog({
   orgId,
@@ -507,29 +1023,62 @@ function DeleteDialog({
   const [error, setError] = useState<string | null>(null)
 
   const confirm = async () => {
+    if (busy) {
+      return
+    }
+
     setBusy(true)
     setError(null)
+
     try {
-      await request<void>(`/organizations/${orgId}/glossary/${term.id}`, { method: 'DELETE' })
+      await request<void>(
+        `/organizations/${encodeURIComponent(orgId)}/glossary/${encodeURIComponent(term.id)}`,
+        {
+          method: 'DELETE',
+        },
+      )
+
       onDeleted()
-    } catch (err) {
-      const e = err as ApiError
-      setError(e.status === 403 ? 'Only admins can delete glossary terms.' : e.message)
+    } catch (error) {
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setError(
+            'Authentication failed. The server rejected the access token. Please sign in again.',
+          )
+        } else if (error.status === 403) {
+          setError('Only administrators can delete glossary terms.')
+        } else {
+          setError(error.message)
+        }
+      } else {
+        setError(
+          'An unexpected error occurred while deleting the glossary term.',
+        )
+      }
+
       setBusy(false)
     }
   }
 
   return (
-    <Modal title="Delete term" onClose={onClose}>
+    <Modal
+      title="Delete term"
+      onClose={onClose}
+    >
       <p className="text-sm">
-        Delete <strong>{term.term}</strong>? The AI will no longer use this definition. This
-        action cannot be undone.
+        Delete <strong>{term.term}</strong>? The AI will no longer use
+        this definition. This action cannot be undone.
       </p>
+
       {error && (
-        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+        <p
+          role="alert"
+          className="mt-3 text-sm text-red-600 dark:text-red-400"
+        >
           {error}
         </p>
       )}
+
       <div className="mt-5 flex justify-end gap-2">
         <button
           type="button"
@@ -539,13 +1088,14 @@ function DeleteDialog({
         >
           Cancel
         </button>
+
         <button
           type="button"
           onClick={() => void confirm()}
           disabled={busy}
           className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
         >
-          {busy ? 'Deleting…' : 'Delete'}
+          {busy ? 'Deleting...' : 'Delete'}
         </button>
       </div>
     </Modal>

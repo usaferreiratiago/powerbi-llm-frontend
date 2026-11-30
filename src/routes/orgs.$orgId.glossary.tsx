@@ -109,6 +109,9 @@ const TOKEN_STORAGE_KEYS = [
   'authToken',
   'auth_token',
   'jwt',
+  'auth',
+  'session',
+  'user',
 ] as const
 
 const TOKEN_OBJECT_KEYS = [
@@ -120,8 +123,38 @@ const TOKEN_OBJECT_KEYS = [
   'jwt',
 ] as const
 
-function extractToken(value: unknown, depth = 0): string | null {
-  if (!value || depth > 3) {
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+function isJwtValid(token: string): boolean {
+  if (!JWT_PATTERN.test(token)) {
+    return true
+  }
+
+  try {
+    const payloadSegment = token.split('.')[1]
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      '=',
+    )
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
+
+    if (typeof decoded.exp === 'number') {
+      return decoded.exp * 1000 > Date.now()
+    }
+  } catch {
+    return false
+  }
+
+  return true
+}
+
+function extractToken(
+  value: unknown,
+  depth = 0,
+  requireJwtFormat = false,
+): string | null {
+  if (!value || depth > 4) {
     return null
   }
 
@@ -133,7 +166,10 @@ function extractToken(value: unknown, depth = 0): string | null {
     }
 
     if (normalized.startsWith('Bearer ')) {
-      return normalized.slice(7).trim() || null
+      const stripped = normalized.slice(7).trim()
+      return stripped && (!requireJwtFormat || JWT_PATTERN.test(stripped))
+        ? stripped
+        : null
     }
 
     if (
@@ -142,10 +178,16 @@ function extractToken(value: unknown, depth = 0): string | null {
     ) {
       try {
         const parsed: unknown = JSON.parse(normalized)
-        return extractToken(parsed, depth + 1)
+        return extractToken(parsed, depth + 1, requireJwtFormat)
       } catch {
-        return normalized
+        return !requireJwtFormat || JWT_PATTERN.test(normalized)
+          ? normalized
+          : null
       }
+    }
+
+    if (requireJwtFormat && !JWT_PATTERN.test(normalized)) {
+      return null
     }
 
     return normalized
@@ -156,7 +198,16 @@ function extractToken(value: unknown, depth = 0): string | null {
 
     for (const key of TOKEN_OBJECT_KEYS) {
       if (key in record) {
-        const found = extractToken(record[key], depth + 1)
+        const found = extractToken(record[key], depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+
+    for (const nested of Object.values(record)) {
+      if (nested && typeof nested === 'object') {
+        const found = extractToken(nested, depth + 1, requireJwtFormat)
         if (found) {
           return found
         }
@@ -186,12 +237,18 @@ function getToken(): string | null {
     // Storage may be unavailable in restricted browser environments.
   }
 
+  let fallbackExpiredToken: string | null = null
+
+  // 1. Check well-known storage keys first.
   for (const storage of storages) {
     for (const key of TOKEN_STORAGE_KEYS) {
       try {
         const token = extractToken(storage.getItem(key))
         if (token) {
-          return token
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
         }
       } catch {
         // Ignore storage read errors.
@@ -199,7 +256,29 @@ function getToken(): string | null {
     }
   }
 
-  return null
+  // 2. Fallback: scan remaining storage keys for a valid JWT (e.g. app-prefixed keys).
+  for (const storage of storages) {
+    try {
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (!key) {
+          continue
+        }
+
+        const token = extractToken(storage.getItem(key), 0, true)
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      }
+    } catch {
+      // Ignore storage iteration errors.
+    }
+  }
+
+  return fallbackExpiredToken
 }
 
 /* -------------------------------------------------------------------------- */
@@ -257,7 +336,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(url, {
       ...init,
       headers,
-      credentials: token ? 'same-origin' : 'include',
+      credentials: token ? 'omit' : 'include',
       cache: 'no-store',
     })
   } catch {
@@ -459,7 +538,7 @@ function GlossaryPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Your session or access token may be missing or expired. Please sign in again.',
+            'Authentication failed. Missing or expired access token. Please sign in again.',
           )
         } else if (error.status === 403) {
           setLoadError(
@@ -912,7 +991,7 @@ function TermDialog({
       if (isApiError(error)) {
         if (error.status === 401) {
           setError(
-            'Authentication failed. The server rejected your session or access token. Please sign in again.',
+            'Authentication failed. Missing or expired access token. Please sign in again.',
           )
         } else if (error.status === 403) {
           setError('You do not have permission to modify this glossary.')
@@ -1094,7 +1173,7 @@ function DeleteDialog({
       if (isApiError(error)) {
         if (error.status === 401) {
           setError(
-            'Authentication failed. The server rejected your session or access token. Please sign in again.',
+            'Authentication failed. Missing or expired access token. Please sign in again.',
           )
         } else if (error.status === 403) {
           setError('Only administrators can delete glossary terms.')

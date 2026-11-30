@@ -109,9 +109,6 @@ const TOKEN_STORAGE_KEYS = [
   'authToken',
   'auth_token',
   'jwt',
-  'auth',
-  'session',
-  'user',
 ] as const
 
 const TOKEN_OBJECT_KEYS = [
@@ -124,7 +121,7 @@ const TOKEN_OBJECT_KEYS = [
 ] as const
 
 function extractToken(value: unknown, depth = 0): string | null {
-  if (!value || depth > 4) {
+  if (!value || depth > 3) {
     return null
   }
 
@@ -151,11 +148,7 @@ function extractToken(value: unknown, depth = 0): string | null {
       }
     }
 
-    if (normalized.split('.').length === 3 || normalized.length >= 20) {
-      return normalized
-    }
-
-    return null
+    return normalized
   }
 
   if (typeof value === 'object') {
@@ -164,15 +157,6 @@ function extractToken(value: unknown, depth = 0): string | null {
     for (const key of TOKEN_OBJECT_KEYS) {
       if (key in record) {
         const found = extractToken(record[key], depth + 1)
-        if (found) {
-          return found
-        }
-      }
-    }
-
-    for (const nested of Object.values(record)) {
-      if (nested && typeof nested === 'object') {
-        const found = extractToken(nested, depth + 1)
         if (found) {
           return found
         }
@@ -212,21 +196,6 @@ function getToken(): string | null {
       } catch {
         // Ignore storage read errors.
       }
-    }
-  }
-
-  for (const storage of storages) {
-    try {
-      for (let i = 0; i < storage.length; i += 1) {
-        const key = storage.key(i)
-        if (!key) continue
-        const token = extractToken(storage.getItem(key))
-        if (token) {
-          return token
-        }
-      }
-    } catch {
-      // Ignore storage iteration errors.
     }
   }
 
@@ -288,7 +257,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(url, {
       ...init,
       headers,
-      credentials: 'include',
+      credentials: token ? 'same-origin' : 'include',
       cache: 'no-store',
     })
   } catch {
@@ -428,13 +397,18 @@ function GlossaryPage() {
 
     const [glossaryOutcome, meOutcome, membersOutcome] =
       await Promise.allSettled([
-        request<GlossaryTerm[] | { data?: GlossaryTerm[]; items?: GlossaryTerm[] }>(
-          `/organizations/${encodeURIComponent(orgId)}/glossary`,
-        ),
+        request<
+          GlossaryTerm[] | { data?: GlossaryTerm[]; items?: GlossaryTerm[] }
+        >(`/organizations/${encodeURIComponent(orgId)}/glossary`),
         request<CurrentUser | { user?: CurrentUser }>('/auth/me'),
-        request<MemberRecord[] | { data?: MemberRecord[]; items?: MemberRecord[]; members?: MemberRecord[] }>(
-          `/organizations/${encodeURIComponent(orgId)}/members`,
-        ),
+        request<
+          | MemberRecord[]
+          | {
+              data?: MemberRecord[]
+              items?: MemberRecord[]
+              members?: MemberRecord[]
+            }
+        >(`/organizations/${encodeURIComponent(orgId)}/members`),
       ])
 
     if (currentRequest !== requestId.current) {

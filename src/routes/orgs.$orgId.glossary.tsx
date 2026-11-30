@@ -1,6 +1,3 @@
-Ajuste e devolva completo, funcional e em ingles
-
-/home/vboxuser/Documents/powerbi-llm-frontend/src/routes/orgs.$orgId.glossary.tsx
 
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

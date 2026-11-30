@@ -1,0 +1,1093 @@
+import { createFileRoute } from '@tanstack/react-router'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import type { FormEvent } from 'react'
+
+export const Route = createFileRoute('/orgs/$orgId/fabric')({
+  component: FabricPage,
+})
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const API_URL = (
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  'http://localhost:3000'
+).replace(/\/+$/, '')
+
+const API_PREFIX = '/api/v1'
+
+const LIMITS = {
+  method: 120,
+  toolName: 120,
+  workspaceId: 120,
+  jsonPayload: 20000,
+} as const
+
+/* -------------------------------------------------------------------------- */
+/* API types                                                                  */
+/* -------------------------------------------------------------------------- */
+
+type ApiErrorResponse = {
+  message?: string | string[]
+  error?: string
+  statusCode?: number
+}
+
+class ApiError extends Error {
+  readonly status: number
+  readonly body: unknown
+
+  constructor(status: number, message: string, body?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.body = body
+  }
+}
+
+type FabricStatusResponse = {
+  organizationId: string
+  endpoint: string
+  hasDefaultToken: boolean
+  semanticModelCount: number
+  probeRequested: boolean
+}
+
+type McpToolDefinition = {
+  name: string
+  description?: string
+  inputSchema?: Record<string, unknown>
+}
+
+type JsonRpcErrorObject = {
+  code: number
+  message: string
+  data?: unknown
+}
+
+type JsonRpcResponse<T = unknown> = {
+  jsonrpc: '2.0'
+  id: string | number | null
+  result?: T
+  error?: JsonRpcErrorObject
+}
+
+type ToolsListResult = {
+  tools?: McpToolDefinition[]
+}
+
+type ActiveTab = 'tools' | 'rpc'
+
+/* -------------------------------------------------------------------------- */
+/* Authentication                                                             */
+/* -------------------------------------------------------------------------- */
+
+const TOKEN_STORAGE_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+  'auth',
+  'session',
+  'user',
+] as const
+
+const TOKEN_OBJECT_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+] as const
+
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+function isJwtValid(token: string): boolean {
+  if (!JWT_PATTERN.test(token)) {
+    return true
+  }
+
+  try {
+    const payloadSegment = token.split('.')[1]
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      '=',
+    )
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
+
+    if (typeof decoded.exp === 'number') {
+      return decoded.exp * 1000 > Date.now()
+    }
+  } catch {
+    return false
+  }
+
+  return true
+}
+
+function extractToken(
+  value: unknown,
+  depth = 0,
+  requireJwtFormat = false,
+): string | null {
+  if (!value || depth > 4) {
+    return null
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+
+    if (!normalized) {
+      return null
+    }
+
+    if (normalized.startsWith('Bearer ')) {
+      const stripped = normalized.slice(7).trim()
+      return stripped && (!requireJwtFormat || JWT_PATTERN.test(stripped))
+        ? stripped
+        : null
+    }
+
+    if (
+      (normalized.startsWith('{') && normalized.endsWith('}')) ||
+      (normalized.startsWith('"') && normalized.endsWith('"'))
+    ) {
+      try {
+        const parsed: unknown = JSON.parse(normalized)
+        return extractToken(parsed, depth + 1, requireJwtFormat)
+      } catch {
+        return !requireJwtFormat || JWT_PATTERN.test(normalized)
+          ? normalized
+          : null
+      }
+    }
+
+    if (requireJwtFormat && !JWT_PATTERN.test(normalized)) {
+      return null
+    }
+
+    return normalized
+  }
+
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+
+    for (const key of TOKEN_OBJECT_KEYS) {
+      if (key in record) {
+        const found = extractToken(record[key], depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+
+    for (const nested of Object.values(record)) {
+      if (nested && typeof nested === 'object') {
+        const found = extractToken(nested, depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+function getToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  const storages: Storage[] = []
+
+  try {
+    storages.push(window.localStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  try {
+    storages.push(window.sessionStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  let fallbackExpiredToken: string | null = null
+
+  for (const storage of storages) {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      try {
+        const token = extractToken(storage.getItem(key))
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      } catch {
+        // Ignore storage read errors.
+      }
+    }
+  }
+
+  for (const storage of storages) {
+    try {
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (!key) {
+          continue
+        }
+
+        const token = extractToken(storage.getItem(key), 0, true)
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      }
+    } catch {
+      // Ignore storage iteration errors.
+    }
+  }
+
+  return fallbackExpiredToken
+}
+
+/* -------------------------------------------------------------------------- */
+/* HTTP client                                                                */
+/* -------------------------------------------------------------------------- */
+
+function getErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== 'object') {
+    return fallback
+  }
+
+  const response = body as ApiErrorResponse
+
+  if (Array.isArray(response.message)) {
+    return response.message.join(', ')
+  }
+
+  if (typeof response.message === 'string' && response.message.trim()) {
+    return response.message
+  }
+
+  if (typeof response.error === 'string' && response.error.trim()) {
+    return response.error
+  }
+
+  return fallback
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken()
+
+  const headers = new Headers(init.headers)
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
+
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  const url = `${API_URL}${API_PREFIX}${path}`
+
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: token ? 'omit' : 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    throw new ApiError(
+      0,
+      'Unable to connect to the server. Check your network connection and API URL.',
+    )
+  }
+
+  if (response.status === 204) {
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        response.statusText || 'Request failed.',
+      )
+    }
+
+    return undefined as T
+  }
+
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let body: unknown = null
+
+  if (contentType.includes('application/json')) {
+    body = await response.json().catch(() => null)
+  } else {
+    body = await response.text().catch(() => null)
+  }
+
+  if (!response.ok) {
+    const fallback =
+      response.statusText || `Request failed with status ${response.status}.`
+
+    throw new ApiError(response.status, getErrorMessage(body, fallback), body)
+  }
+
+  return body as T
+}
+
+/* -------------------------------------------------------------------------- */
+/* Utilities                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function parseJsonObject(
+  raw: string,
+  fieldLabel: string,
+): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+
+  if (!trimmed) {
+    return { ok: true, value: {} }
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        ok: false,
+        error: `${fieldLabel} must be a valid JSON object.`,
+      }
+    }
+    return { ok: true, value: parsed as Record<string, unknown> }
+  } catch {
+    return {
+      ok: false,
+      error: `${fieldLabel} contains invalid JSON.`,
+    }
+  }
+}
+
+function formatJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2)
+  } catch {
+    return String(value)
+  }
+}
+
+function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError
+}
+
+function formatApiError(error: unknown, fallback: string): string {
+  if (isApiError(error)) {
+    if (error.status === 401) {
+      return 'Authentication failed. Missing or expired access token. Please sign in again.'
+    }
+    if (error.status === 403) {
+      return 'You do not have permission to perform this Fabric action in this organization.'
+    }
+    if (error.status === 404) {
+      return 'Organization or Fabric endpoint was not found.'
+    }
+    return error.message
+  }
+  return fallback
+}
+
+/* -------------------------------------------------------------------------- */
+/* Fabric page                                                                */
+/* -------------------------------------------------------------------------- */
+
+function FabricPage() {
+  const { orgId } = Route.useParams() as { orgId: string }
+
+  const [status, setStatus] = useState<FabricStatusResponse | null>(null)
+  const [statusLoading, setStatusLoading] = useState(true)
+  const [statusError, setStatusError] = useState<string | null>(null)
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>('tools')
+
+  // Shared connection overrides (optional)
+  const [workspaceId, setWorkspaceId] = useState('')
+  const [accessTokenOverride, setAccessTokenOverride] = useState('')
+
+  // Discovered MCP tools
+  const [tools, setTools] = useState<McpToolDefinition[]>([])
+  const [toolsLoading, setToolsLoading] = useState(false)
+  const [toolsError, setToolsError] = useState<string | null>(null)
+  const [toolFilter, setToolFilter] = useState('')
+
+  // Tool call state
+  const [selectedToolName, setSelectedToolName] = useState('list_workspaces')
+  const [toolArgumentsText, setToolArgumentsText] = useState('{}')
+  const [executingTool, setExecutingTool] = useState(false)
+  const [toolActionError, setToolActionError] = useState<string | null>(null)
+
+  // Raw JSON-RPC state
+  const [rpcMethod, setRpcMethod] = useState('initialize')
+  const [rpcParamsText, setRpcParamsText] = useState(
+    JSON.stringify(
+      {
+        protocolVersion: '2025-03-26',
+        clientInfo: { name: 'powerbi-llm', version: '1.0.0' },
+      },
+      null,
+      2,
+    ),
+  )
+  const [sendingRpc, setSendingRpc] = useState(false)
+  const [rpcActionError, setRpcActionError] = useState<string | null>(null)
+
+  // Latest MCP response inspector
+  const [lastRpcResponse, setLastRpcResponse] =
+    useState<JsonRpcResponse | null>(null)
+
+  const requestId = useRef(0)
+
+  const buildOptionalAuthContext = useCallback(() => {
+    const trimmedWs = workspaceId.trim()
+    const trimmedToken = accessTokenOverride.trim()
+
+    return {
+      ...(trimmedWs ? { workspaceId: trimmedWs } : {}),
+      ...(trimmedToken ? { accessToken: trimmedToken } : {}),
+    }
+  }, [workspaceId, accessTokenOverride])
+
+  const loadStatus = useCallback(async () => {
+    const currentRequest = ++requestId.current
+    setStatusLoading(true)
+    setStatusError(null)
+
+    try {
+      const data = await request<FabricStatusResponse>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/status?probe=true`,
+      )
+
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      setStatus(data)
+    } catch (error) {
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      setStatusError(
+        formatApiError(
+          error,
+          'An unexpected error occurred while loading Fabric status.',
+        ),
+      )
+    } finally {
+      if (currentRequest === requestId.current) {
+        setStatusLoading(false)
+      }
+    }
+  }, [orgId])
+
+  const handleListTools = useCallback(async () => {
+    setToolsLoading(true)
+    setToolsError(null)
+    setToolActionError(null)
+
+    try {
+      const response = await request<JsonRpcResponse<ToolsListResult>>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/mcp/tools/list`,
+        {
+          method: 'POST',
+          body: JSON.stringify(buildOptionalAuthContext()),
+        },
+      )
+
+      setLastRpcResponse(response)
+
+      if (response.error) {
+        setToolsError(
+          `MCP error (${response.error.code}): ${response.error.message}`,
+        )
+        return
+      }
+
+      const discovered = Array.isArray(response.result?.tools)
+        ? response.result.tools
+        : []
+
+      setTools(discovered)
+
+      if (discovered.length > 0 && !selectedToolName.trim()) {
+        setSelectedToolName(discovered[0].name)
+      }
+    } catch (error) {
+      setToolsError(
+        formatApiError(
+          error,
+          'Failed to list tools from the Fabric Power BI MCP endpoint.',
+        ),
+      )
+    } finally {
+      setToolsLoading(false)
+    }
+  }, [orgId, buildOptionalAuthContext, selectedToolName])
+
+  useEffect(() => {
+    void loadStatus()
+    void handleListTools()
+
+    return () => {
+      requestId.current += 1
+    }
+  }, [loadStatus, handleListTools])
+
+  const filteredTools = useMemo(() => {
+    const query = toolFilter.trim().toLowerCase()
+    if (!query) {
+      return tools
+    }
+
+    return tools.filter(
+      (item) =>
+        item.name.toLowerCase().includes(query) ||
+        (item.description ?? '').toLowerCase().includes(query),
+    )
+  }, [tools, toolFilter])
+
+  const handleCallTool = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (executingTool) {
+      return
+    }
+
+    const name = selectedToolName.trim()
+    if (!name) {
+      setToolActionError('Tool name is required.')
+      return
+    }
+
+    if (name.length > LIMITS.toolName) {
+      setToolActionError(
+        `Tool name must be at most ${LIMITS.toolName} characters.`,
+      )
+      return
+    }
+
+    if (toolArgumentsText.length > LIMITS.jsonPayload) {
+      setToolActionError(
+        `Arguments JSON must be at most ${LIMITS.jsonPayload} characters.`,
+      )
+      return
+    }
+
+    const parsedArgs = parseJsonObject(toolArgumentsText, 'Arguments')
+    if (!parsedArgs.ok) {
+      setToolActionError(parsedArgs.error)
+      return
+    }
+
+    setExecutingTool(true)
+    setToolActionError(null)
+
+    try {
+      const response = await request<JsonRpcResponse>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/mcp/tools/call`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            toolName: name,
+            arguments: parsedArgs.value,
+            ...buildOptionalAuthContext(),
+          }),
+        },
+      )
+
+      setLastRpcResponse(response)
+
+      if (response.error) {
+        setToolActionError(
+          `MCP error (${response.error.code}): ${response.error.message}`,
+        )
+      }
+    } catch (error) {
+      setToolActionError(
+        formatApiError(error, 'Failed to execute Fabric MCP tool.'),
+      )
+    } finally {
+      setExecutingTool(false)
+    }
+  }
+
+  const handleSendRpc = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (sendingRpc) {
+      return
+    }
+
+    const method = rpcMethod.trim()
+    if (!method) {
+      setRpcActionError('JSON-RPC method is required.')
+      return
+    }
+
+    if (method.length > LIMITS.method) {
+      setRpcActionError(
+        `Method must be at most ${LIMITS.method} characters.`,
+      )
+      return
+    }
+
+    if (rpcParamsText.length > LIMITS.jsonPayload) {
+      setRpcActionError(
+        `Params JSON must be at most ${LIMITS.jsonPayload} characters.`,
+      )
+      return
+    }
+
+    const parsedParams = parseJsonObject(rpcParamsText, 'Params')
+    if (!parsedParams.ok) {
+      setRpcActionError(parsedParams.error)
+      return
+    }
+
+    setSendingRpc(true)
+    setRpcActionError(null)
+
+    try {
+      const response = await request<JsonRpcResponse>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/mcp/rpc`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            method,
+            params: parsedParams.value,
+            ...buildOptionalAuthContext(),
+          }),
+        },
+      )
+
+      setLastRpcResponse(response)
+
+      if (response.error) {
+        setRpcActionError(
+          `MCP error (${response.error.code}): ${response.error.message}`,
+        )
+      }
+    } catch (error) {
+      setRpcActionError(
+        formatApiError(error, 'Failed to send JSON-RPC request to Fabric MCP.'),
+      )
+    } finally {
+      setSendingRpc(false)
+    }
+  }
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  return (
+    <main className="mx-auto max-w-6xl p-6">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">
+            Microsoft Fabric Power BI MCP
+          </h1>
+
+          <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+            Inspect MCP tools, execute Power BI queries or metadata tools, and
+            send JSON-RPC 2.0 calls against your Microsoft Fabric Power BI MCP
+            endpoint.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void loadStatus()}
+            disabled={statusLoading}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {statusLoading ? 'Checking...' : 'Refresh status'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleListTools()}
+            disabled={toolsLoading}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
+          </button>
+        </div>
+      </header>
+
+      {/* Connection status summary */}
+      <section
+        aria-label="Fabric connection status"
+        className="mb-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      >
+        {statusLoading && !status && (
+          <p className="text-sm text-neutral-500">
+            Loading Fabric connection status...
+          </p>
+        )}
+
+        {statusError && (
+          <div
+            role="alert"
+            className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+          >
+            <p>{statusError}</p>
+          </div>
+        )}
+
+        {status && (
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                MCP Endpoint
+              </dt>
+              <dd className="mt-1 break-all font-mono text-sm">
+                {status.endpoint}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Server Token Configured
+              </dt>
+              <dd className="mt-1 text-sm font-medium">
+                {status.hasDefaultToken
+                  ? 'Yes (Environment)'
+                  : 'No (Provide override)'}
+              </dd>
+            </div>
+
+            <div>
+              <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
+                Organization Semantic Models
+              </dt>
+              <dd className="mt-1 text-sm font-medium">
+                {status.semanticModelCount}
+              </dd>
+            </div>
+          </dl>
+        )}
+      </section>
+
+      {/* Optional workspace & token override controls */}
+      <section
+        aria-label="Fabric session overrides"
+        className="mb-6 grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-2 dark:border-neutral-800"
+      >
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            Fabric Workspace ID (optional)
+          </span>
+          <input
+            value={workspaceId}
+            onChange={(event) => setWorkspaceId(event.target.value)}
+            maxLength={LIMITS.workspaceId}
+            placeholder="e.g. 00000000-0000-0000-0000-000000000000"
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            Entra / Fabric Access Token Override (optional)
+          </span>
+          <input
+            type="password"
+            value={accessTokenOverride}
+            onChange={(event) => setAccessTokenOverride(event.target.value)}
+            placeholder="Leave blank to use server-configured token"
+            autoComplete="off"
+            className={fieldClass}
+          />
+        </label>
+      </section>
+
+      {/* Mode tabs */}
+      <div
+        role="tablist"
+        aria-label="Fabric MCP modes"
+        className="mb-4 flex gap-2"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'tools'}
+          onClick={() => setActiveTab('tools')}
+          className={`rounded-md px-4 py-2 text-sm font-medium ${
+            activeTab === 'tools'
+              ? 'bg-blue-600 text-white'
+              : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+          }`}
+        >
+          MCP Tools &amp; Execution
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'rpc'}
+          onClick={() => setActiveTab('rpc')}
+          className={`rounded-md px-4 py-2 text-sm font-medium ${
+            activeTab === 'rpc'
+              ? 'bg-blue-600 text-white'
+              : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+          }`}
+        >
+          Raw JSON-RPC 2.0
+        </button>
+      </div>
+
+      {activeTab === 'tools' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* Available tools list */}
+          <section
+            aria-label="Available MCP tools"
+            className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">
+                Available Tools ({filteredTools.length})
+              </h2>
+            </div>
+
+            <input
+              type="search"
+              value={toolFilter}
+              onChange={(event) => setToolFilter(event.target.value)}
+              placeholder="Filter tools by name or description..."
+              aria-label="Filter MCP tools"
+              className={`mb-3 ${fieldClass}`}
+            />
+
+            {toolsLoading && (
+              <p className="py-6 text-center text-sm text-neutral-500">
+                Fetching tools from Fabric MCP...
+              </p>
+            )}
+
+            {!toolsLoading && toolsError && (
+              <div
+                role="alert"
+                className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+              >
+                {toolsError}
+              </div>
+            )}
+
+            {!toolsLoading && !toolsError && filteredTools.length === 0 && (
+              <p className="py-6 text-center text-sm text-neutral-500">
+                No MCP tools available yet. Click &ldquo;Sync MCP tools&rdquo;
+                or enter a tool name directly on the right.
+              </p>
+            )}
+
+            {!toolsLoading && !toolsError && filteredTools.length > 0 && (
+              <ul className="max-h-96 divide-y divide-neutral-200 overflow-y-auto rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                {filteredTools.map((tool) => {
+                  const isSelected = selectedToolName === tool.name
+                  return (
+                    <li key={tool.name} className="p-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedToolName(tool.name)
+                          setToolActionError(null)
+                        }}
+                        className={`w-full text-left ${
+                          isSelected
+                            ? 'font-semibold text-blue-600 dark:text-blue-400'
+                            : ''
+                        }`}
+                      >
+                        <div className="font-mono text-sm">{tool.name}</div>
+                        {tool.description && (
+                          <p className="mt-1 text-xs font-normal text-neutral-600 dark:text-neutral-400">
+                            {tool.description}
+                          </p>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+
+          {/* Tool execution form */}
+          <section
+            aria-label="Execute MCP tool"
+            className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+          >
+            <h2 className="mb-4 text-base font-semibold">Execute Tool</h2>
+
+            <form onSubmit={handleCallTool} className="space-y-4">
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">Tool Name</span>
+                <input
+                  value={selectedToolName}
+                  onChange={(event) => setSelectedToolName(event.target.value)}
+                  maxLength={LIMITS.toolName}
+                  placeholder="e.g. list_workspaces or execute_dax"
+                  required
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">
+                  Arguments (JSON object)
+                </span>
+                <textarea
+                  value={toolArgumentsText}
+                  onChange={(event) => setToolArgumentsText(event.target.value)}
+                  rows={8}
+                  required
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              {toolActionError && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-600 dark:text-red-400"
+                >
+                  {toolActionError}
+                </p>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={executingTool}
+                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {executingTool ? 'Executing...' : 'Run tool'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {activeTab === 'rpc' && (
+        <section
+          aria-label="Raw JSON-RPC request"
+          className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+        >
+          <h2 className="mb-4 text-base font-semibold">
+            JSON-RPC 2.0 Request
+          </h2>
+
+          <form onSubmit={handleSendRpc} className="space-y-4">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">Method</span>
+              <input
+                value={rpcMethod}
+                onChange={(event) => setRpcMethod(event.target.value)}
+                maxLength={LIMITS.method}
+                placeholder="e.g. initialize, tools/list, tools/call"
+                required
+                className={`${fieldClass} font-mono`}
+              />
+            </label>
+
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">
+                Params (JSON object)
+              </span>
+              <textarea
+                value={rpcParamsText}
+                onChange={(event) => setRpcParamsText(event.target.value)}
+                rows={8}
+                className={`${fieldClass} font-mono`}
+              />
+            </label>
+
+            {rpcActionError && (
+              <p
+                role="alert"
+                className="text-sm text-red-600 dark:text-red-400"
+              >
+                {rpcActionError}
+              </p>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={sendingRpc}
+                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
+
+      {/* Last JSON-RPC response viewer */}
+      <section
+        aria-label="MCP response output"
+        className="mt-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      >
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Latest MCP Response</h2>
+
+          {lastRpcResponse && (
+            <button
+              type="button"
+              onClick={() => setLastRpcResponse(null)}
+              className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+
+        {lastRpcResponse ? (
+          <pre className="max-h-96 overflow-auto rounded-md bg-neutral-950 p-4 font-mono text-xs text-neutral-100">
+            {formatJson(lastRpcResponse)}
+          </pre>
+        ) : (
+          <p className="text-sm text-neutral-500">
+            No MCP response received yet.
+          </p>
+        )}
+      </section>
+    </main>
+  )
+}

@@ -43,6 +43,11 @@ const OrgsOrgIdGlossaryRoute = OrgsOrgIdGlossaryRouteImport.update({
   path: '/glossary',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdGlossaryRoute = OrgsOrgIdFabricRouteImport.update({
+  id: '/fabric',
+  path: '/fabric',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdMembersRoute = OrgsOrgIdMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -64,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -73,6 +79,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -84,6 +91,7 @@ export interface FileRoutesById {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -96,6 +104,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
@@ -161,6 +171,13 @@ declare module '@tanstack/react-router' {
       path: '/glossary'
       fullPath: '/orgs/$orgId/glossary'
       preLoaderRoute: typeof OrgsOrgIdGlossaryRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/fabric': {
+      id: '/orgs/$orgId/fabric'
+      path: '/fabric'
+      fullPath: '/orgs/$orgId/fabric'
+      preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/members': {

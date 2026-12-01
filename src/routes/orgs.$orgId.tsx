@@ -40,6 +40,7 @@ function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) 
     { to: "/orgs/$orgId/fabric" as const, label: "Fabric", icon: CpuAi },
     { to: "/orgs/$orgId/measures" as const, label: "Measures", icon: SigmaIcon },
     { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
+    { to: "/orgs/$orgId/tmdl" as const, label: "TMDL", icon: BookOpen },
     { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },
     ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),
   ];

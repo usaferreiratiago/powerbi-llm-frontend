@@ -199,6 +199,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdCompanyRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/fabric': {
+      id: '/orgs/$orgId/fabric'
+      path: '/fabric'
+      fullPath: '/orgs/$orgId/fabric'
+      preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/glossary': {
       id: '/orgs/$orgId/glossary'
       path: '/glossary'
@@ -239,6 +246,7 @@ declare module '@tanstack/react-router' {
 
 interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
+  OrgsOrgIdCompanyRoute: typeof OrgsOrgIdCompanyRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
@@ -250,6 +258,7 @@ interface OrgsOrgIdRouteChildren {
 
 const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
+  OrgsOrgIdCompanyRoute: OrgsOrgIdCompanyRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,

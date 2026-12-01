@@ -136,15 +136,6 @@ function AuthPage() {
             ))}
           </ul>
         </div>
-        <pre className="pointer-events-none absolute -right-10 bottom-10 font-mono text-xs leading-6 text-sidebar-foreground/15">
-          {`Total Revenue :=
-  SUMX ( Sales,
-    Sales[Qty] * Sales[Price] )
-
-Gross Margin % :=
-  DIVIDE ( [Gross Profit],
-    [Total Revenue] )`}
-        </pre>
       </aside>
 
       <main className="flex items-center justify-center p-6 sm:p-12">

@@ -1265,8 +1265,7 @@ function AiSettingsPage() {
               <button
                 type="submit"
                 disabled={!canGenerate || generating}
-                className="rounded-md border border-neutral-300 bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
-              >
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {generating ? 'Generating...' : 'Run test prompt'}
               </button>
             </div>

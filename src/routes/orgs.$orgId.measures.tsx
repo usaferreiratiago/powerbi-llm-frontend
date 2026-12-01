@@ -819,7 +819,7 @@ function MeasuresPage() {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search measures, expressions, definitions or synonyms..."
             aria-label="Search measures"
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           />
 
           <div className="flex gap-1.5" role="group" aria-label="Approval filter">
@@ -902,7 +902,7 @@ function MeasuresPage() {
               <button
                 type="button"
                 onClick={() => setEditing('new')}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-4 rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
               >
                 + New measure
               </button>
@@ -1392,7 +1392,8 @@ function MeasureDialog({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
             {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
           </button>
         </div>

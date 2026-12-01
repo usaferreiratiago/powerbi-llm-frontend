@@ -197,7 +197,7 @@ Gross Margin % :=
             </TabsContent>
           </Tabs>
 
-          <div className="mt-10 rounded-lg border bg-card p-4">
+          {/* <div className="mt-10 rounded-lg border bg-card p-4">
             <Label htmlFor="api-url" className="text-xs uppercase tracking-wider text-muted-foreground">
               API server
             </Label>
@@ -236,7 +236,7 @@ Gross Margin % :=
               )}
               {health === "idle" && "The address where the governance API runs."}
             </p>
-          </div>
+          </div> */}
         </div>
       </main>
     </div>

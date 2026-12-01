@@ -776,9 +776,7 @@ function FabricPage() {
             type="button"
             onClick={() => void syncTools()}
             disabled={toolsLoading || !hasTokenAvailable}
-            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
           </button>
         </div>
       </header>
@@ -882,9 +880,9 @@ function FabricPage() {
           role="tab"
           aria-selected={activeTab === 'tools'}
           onClick={() => setActiveTab('tools')}
-          className={`rounded-md px-4 py-2 text-sm font-medium ${
+          className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             activeTab === 'tools'
-              ? 'bg-blue-600 text-white'
+              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
               : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
           }`}
         >
@@ -896,9 +894,9 @@ function FabricPage() {
           role="tab"
           aria-selected={activeTab === 'rpc'}
           onClick={() => setActiveTab('rpc')}
-          className={`rounded-md px-4 py-2 text-sm font-medium ${
+          className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
             activeTab === 'rpc'
-              ? 'bg-blue-600 text-white'
+              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
               : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
           }`}
         >
@@ -1029,9 +1027,7 @@ function FabricPage() {
                 <button
                   type="submit"
                   disabled={executingTool || !hasTokenAvailable}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {executingTool ? 'Executing...' : 'Run tool'}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">                  {executingTool ? 'Executing...' : 'Run tool'}
                 </button>
               </div>
             </form>
@@ -1086,9 +1082,7 @@ function FabricPage() {
               <button
                 type="submit"
                 disabled={sendingRpc || !hasTokenAvailable}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
               </button>
             </div>
           </form>

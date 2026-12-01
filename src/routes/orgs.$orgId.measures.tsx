@@ -1392,7 +1392,8 @@ function MeasureDialog({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
+            {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
           </button>
         </div>
       </form>

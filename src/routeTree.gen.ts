@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as OrgsOrgIdRouteImport } from './routes/orgs.$orgId'
 import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
+import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
@@ -38,6 +39,11 @@ const OrgsOrgIdIndexRoute = OrgsOrgIdIndexRouteImport.update({
 const OrgsOrgIdAuditRoute = OrgsOrgIdAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
+const OrgsOrgIdCompanyRoute = OrgsOrgIdCompanyRouteImport.update({
+  id: '/company',
+  path: '/company',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -86,6 +93,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -99,6 +107,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -180,11 +192,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdAuditRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/fabric': {
-      id: '/orgs/$orgId/fabric'
-      path: '/fabric'
-      fullPath: '/orgs/$orgId/fabric'
-      preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
+    '/orgs/$orgId/company': {
+      id: '/orgs/$orgId/company'
+      path: '/company'
+      fullPath: '/orgs/$orgId/company'
+      preLoaderRoute: typeof OrgsOrgIdCompanyRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/glossary': {

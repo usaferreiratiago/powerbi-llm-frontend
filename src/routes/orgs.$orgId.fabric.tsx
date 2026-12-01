@@ -776,7 +776,8 @@ function FabricPage() {
             type="button"
             onClick={() => void syncTools()}
             disabled={toolsLoading || !hasTokenAvailable}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
+            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
           </button>
         </div>
       </header>

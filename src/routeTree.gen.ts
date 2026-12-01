@@ -15,6 +15,7 @@ import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
+import { Route as OrgsOrgIdAiRouteImport } from './routes/orgs.$orgId.ai'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
@@ -51,9 +52,9 @@ const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
   path: '/fabric',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdGlossaryRoute = OrgsOrgIdGlossaryRouteImport.update({
-  id: '/glossary',
-  path: '/glossary',
+const OrgsOrgIdAiRoute = OrgsOrgIdAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
@@ -83,6 +84,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
@@ -95,6 +97,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
@@ -109,6 +112,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
+  '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
@@ -124,6 +128,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/ai'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
@@ -136,6 +141,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/ai'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
@@ -149,6 +155,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/fabric'
+    | '/orgs/$orgId/ai'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
@@ -206,6 +213,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdFabricRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/ai': {
+      id: '/orgs/$orgId/ai'
+      path: '/ai'
+      fullPath: '/orgs/$orgId/ai'
+      preLoaderRoute: typeof OrgsOrgIdAiRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/glossary': {
       id: '/orgs/$orgId/glossary'
       path: '/glossary'
@@ -248,6 +262,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
   OrgsOrgIdCompanyRoute: typeof OrgsOrgIdCompanyRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
+  OrgsOrgIdAiRoute: typeof OrgsOrgIdAiRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
@@ -260,6 +275,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
   OrgsOrgIdCompanyRoute: OrgsOrgIdCompanyRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
+  OrgsOrgIdAiRoute: OrgsOrgIdAiRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,

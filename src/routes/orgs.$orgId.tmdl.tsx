@@ -1116,7 +1116,7 @@ function TmdlPage() {
                     </div>
 
                     {previewContent ? (
-                      <pre className="max-h-[460px] overflow-auto rounded-md bg-neutral-50 p-4 font-mono text-xs leading-relaxed dark:bg-neutral-900/70">
+                      <pre className="max-h-115 overflow-auto rounded-md bg-neutral-50 p-4 font-mono text-xs leading-relaxed dark:bg-neutral-900/70">
                         {previewContent}
                       </pre>
                     ) : (

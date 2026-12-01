@@ -15,6 +15,7 @@ import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAiRouteImport } from './routes/orgs.$orgId.ai'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
+import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
@@ -50,6 +51,11 @@ const OrgsOrgIdAuditRoute = OrgsOrgIdAuditRouteImport.update({
 const OrgsOrgIdCompanyRoute = OrgsOrgIdCompanyRouteImport.update({
   id: '/company',
   path: '/company',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
+const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
+  id: '/tmdl',
+  path: '/tmdl',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
@@ -89,6 +95,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -102,6 +109,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -117,6 +125,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
@@ -133,6 +142,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -146,6 +156,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
@@ -216,6 +228,13 @@ declare module '@tanstack/react-router' {
       path: '/company'
       fullPath: '/orgs/$orgId/company'
       preLoaderRoute: typeof OrgsOrgIdCompanyRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/tmdl': {
+      id: '/orgs/$orgId/tmdl'
+      path: '/tmdl'
+      fullPath: '/orgs/$orgId/tmdl'
+      preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/fabric': {

@@ -834,10 +834,10 @@ function MeasuresPage() {
                 key={value}
                 type="button"
                 onClick={() => setApprovalFilter(value)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                   approvalFilter === value
-                    ? 'bg-blue-600 text-white'
-                    : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    : 'border border-neutral-300 hover:border-primary hover:bg-primary hover:text-primary-foreground dark:border-neutral-700'
                 }`}
               >
                 {label}

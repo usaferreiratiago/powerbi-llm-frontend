@@ -104,20 +104,20 @@ const ROLE_RANK: Record<Role, number> = {
   OWNER: 4,
 }
 
-const SAMPLE_TMDL = `table ACTIVE_CUSTOMER_MONTH
+const SAMPLE_TMDL = `table Product
 \tlineageTag: 1ed64474-25aa-466b-9ede-68352ee31535
 
-\tcolumn ANNO_COD
+\tcolumn Product_cod
 \t\tdataType: string
 \t\tlineageTag: d6373dc1-e8e2-4586-b235-316816de138c
 \t\tsummarizeBy: none
-\t\tsourceColumn: ANNO_COD
+\t\tsourceColumn: Product_cod
 
-\tcolumn TIER_YTD_COD
+\tcolumn Prodcut_ytd_cod
 \t\tdataType: string
 \t\tlineageTag: 2ea6e2a0-2311-4706-bc2f-6499a46ba740
 \t\tsummarizeBy: none
-\t\tsourceColumn: TIER_YTD_COD`
+\t\tsourceColumn: Prodcut_ytd_cod`
 
 /* -------------------------------------------------------------------------- */
 /* Authentication                                                             */
@@ -818,7 +818,7 @@ function TmdlPage() {
                   type="button"
                   disabled={!canEdit || creating}
                   onClick={() => {
-                    setName('ACTIVE_CUSTOMER_MONTH.tmdl')
+                    setName('Product.tmdl')
                     setRawContent(SAMPLE_TMDL)
                   }}
                   className="text-xs text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
@@ -846,7 +846,7 @@ function TmdlPage() {
                   maxLength={LIMITS.name}
                   disabled={!canEdit || creating}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. ACTIVE_CUSTOMER_MONTH.tmdl"
+                  placeholder="e.g. Product.tmdl"
                   className={fieldClass}
                 />
               </label>
@@ -878,8 +878,7 @@ function TmdlPage() {
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                >
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   {creating ? 'Storing...' : 'Store original TMDL'}
                 </button>
               </div>

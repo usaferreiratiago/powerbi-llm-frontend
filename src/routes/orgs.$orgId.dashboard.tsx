@@ -900,7 +900,7 @@ function DashboardPage() {
                   onClick={() => togglePage(page)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                     active
-                      ? 'border-blue-600 bg-blue-600 text-white'
+                      ? 'border-yellow-500 bg-yellow-500 text-white'
                       : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900'
                   }`}
                 >
@@ -992,7 +992,7 @@ function DashboardPage() {
                       onClick={() => setKindFilter(kind)}
                       className={`rounded-md px-2.5 py-1 text-xs capitalize ${
                         kindFilter === kind
-                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                          ? 'className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring'
                           : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                       }`}
                     >

@@ -14,6 +14,7 @@ import { Route as OrgsOrgIdRouteImport } from './routes/orgs.$orgId'
 import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAiRouteImport } from './routes/orgs.$orgId.ai'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
+import { Route as OrgsOrgIdChatRouteImport } from './routes/orgs.$orgId.chat'
 import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
 import { Route as OrgsOrgIdDashboardRouteImport } from './routes/orgs.$orgId.dashboard'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
@@ -21,7 +22,6 @@ import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glos
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
-import { Route as OrgsOrgIdChatRouteImport } from './routes/orgs.$orgId.chat'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -48,6 +48,11 @@ const OrgsOrgIdAiRoute = OrgsOrgIdAiRouteImport.update({
 const OrgsOrgIdAuditRoute = OrgsOrgIdAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
+const OrgsOrgIdChatRoute = OrgsOrgIdChatRouteImport.update({
+  id: '/chat',
+  path: '/chat',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdCompanyRoute = OrgsOrgIdCompanyRouteImport.update({
@@ -85,11 +90,6 @@ const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   path: '/tmdl',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdChatRoute = OrgsOrgIdChatRouteImport.update({
-  id: '/chat',
-  path: '/chat',
-  getParentRoute: () => OrgsOrgIdRoute,
-} as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
   id: '/models/',
   path: '/models/',
@@ -106,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
@@ -113,7 +114,6 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -122,6 +122,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
@@ -129,7 +130,6 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -140,6 +140,7 @@ export interface FileRoutesById {
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
+  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
@@ -147,7 +148,6 @@ export interface FileRoutesById {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -159,6 +159,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
@@ -166,7 +167,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/chat'
+    | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
   fileRoutesByTo: FileRoutesByTo
@@ -174,6 +175,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
@@ -181,7 +183,6 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/chat'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -191,6 +192,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId'
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
+    | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
@@ -198,7 +200,6 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/chat'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -244,6 +245,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/orgs/$orgId/audit'
       preLoaderRoute: typeof OrgsOrgIdAuditRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/chat': {
+      id: '/orgs/$orgId/chat'
+      path: '/chat'
+      fullPath: '/orgs/$orgId/chat'
+      preLoaderRoute: typeof OrgsOrgIdChatRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/company': {
@@ -295,13 +303,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/chat': {
-      id: '/orgs/$orgId/chat'
-      path: '/chat'
-      fullPath: '/orgs/$orgId/chat'
-      preLoaderRoute: typeof OrgsOrgIdChatRouteImport
-      parentRoute: typeof OrgsOrgIdRoute
-    }
     '/orgs/$orgId/models/': {
       id: '/orgs/$orgId/models/'
       path: '/models'
@@ -322,6 +323,7 @@ declare module '@tanstack/react-router' {
 interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAiRoute: typeof OrgsOrgIdAiRoute
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
+  OrgsOrgIdChatRoute: typeof OrgsOrgIdChatRoute
   OrgsOrgIdCompanyRoute: typeof OrgsOrgIdCompanyRoute
   OrgsOrgIdDashboardRoute: typeof OrgsOrgIdDashboardRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
@@ -332,12 +334,12 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
   OrgsOrgIdModelsModelIdRoute: typeof OrgsOrgIdModelsModelIdRoute
   OrgsOrgIdModelsIndexRoute: typeof OrgsOrgIdModelsIndexRoute
-  OrgsOrgIdChatRoute: typeof OrgsOrgIdChatRoute
 }
 
 const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAiRoute: OrgsOrgIdAiRoute,
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
+  OrgsOrgIdChatRoute: OrgsOrgIdChatRoute,
   OrgsOrgIdCompanyRoute: OrgsOrgIdCompanyRoute,
   OrgsOrgIdDashboardRoute: OrgsOrgIdDashboardRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
@@ -348,7 +350,6 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,
   OrgsOrgIdModelsModelIdRoute: OrgsOrgIdModelsModelIdRoute,
   OrgsOrgIdModelsIndexRoute: OrgsOrgIdModelsIndexRoute,
-  OrgsOrgIdChatRoute: OrgsOrgIdChatRoute,
 }
 
 const OrgsOrgIdRouteWithChildren = OrgsOrgIdRoute._addFileChildren(

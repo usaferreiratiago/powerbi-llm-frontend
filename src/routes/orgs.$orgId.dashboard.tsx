@@ -393,7 +393,6 @@ function isApiError(error: unknown): error is ApiError {
 function DashboardPage() {
   const { orgId } = Route.useParams() as { orgId: string }
 
-  // Query & customization filters
   const [statusFilter, setStatusFilter] = useState<'all' | 'RAW' | 'ENRICHED'>(
     'all',
   )
@@ -402,7 +401,6 @@ function DashboardPage() {
   const [manualReviewWeight, setManualReviewWeight] = useState(0.35)
   const [readinessWeight, setReadinessWeight] = useState(0.3)
 
-  // PBIP customization
   const [reportTitle, setReportTitle] = useState('Semantic Model Monitor')
   const [selectedPages, setSelectedPages] = useState<string[]>([
     ...DEFAULT_PAGES,
@@ -458,7 +456,9 @@ function DashboardPage() {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('An unexpected error occurred while loading dashboard data.')
+        setErrorMessage(
+          'An unexpected error occurred while loading dashboard data.',
+        )
       }
     } finally {
       if (currentRequest === requestId.current) {
@@ -495,7 +495,9 @@ function DashboardPage() {
 
   const togglePage = (page: string) => {
     setSelectedPages((prev) =>
-      prev.includes(page) ? prev.filter((item) => item !== page) : [...prev, page],
+      prev.includes(page)
+        ? prev.filter((item) => item !== page)
+        : [...prev, page],
     )
   }
 
@@ -524,6 +526,7 @@ function DashboardPage() {
         {
           method: 'POST',
           body: JSON.stringify({
+            format: 'json',
             title: reportTitle.trim() || 'Semantic Model Monitor',
             pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
             ...(semanticModelId.trim()
@@ -545,6 +548,71 @@ function DashboardPage() {
         setErrorMessage(error.message)
       } else {
         setErrorMessage('Failed to generate PBIP dashboard bundle.')
+      }
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const handleDownloadZipBundle = async () => {
+    if (exporting) {
+      return
+    }
+    setExporting(true)
+    setErrorMessage(null)
+
+    try {
+      const token = getToken()
+      const headers = new Headers({
+        'Content-Type': 'application/json',
+        Accept: 'application/zip',
+      })
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`)
+      }
+
+      const response = await fetch(
+        `${API_URL}${API_PREFIX}/organizations/${encodeURIComponent(orgId)}/dashboard/export-pbip`,
+        {
+          method: 'POST',
+          headers,
+          credentials: token ? 'omit' : 'include',
+          body: JSON.stringify({
+            format: 'zip',
+            title: reportTitle.trim() || 'Semantic Model Monitor',
+            pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
+            ...(semanticModelId.trim()
+              ? { semanticModelId: semanticModelId.trim() }
+              : {}),
+            completenessWeight,
+            manualReviewWeight,
+            readinessWeight,
+          }),
+        },
+      )
+
+      if (!response.ok) {
+        throw new ApiError(response.status, 'Failed to download PBIP zip.')
+      }
+
+      const blob = await response.blob()
+      const safeName =
+        (reportTitle.trim() || 'Semantic Model Monitor')
+          .replace(/[^A-Za-z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '') || 'Semantic_Model_Monitor'
+
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${safeName}.zip`
+      link.click()
+      URL.revokeObjectURL(url)
+      setToast(`Downloaded ${safeName}.zip`)
+    } catch (error) {
+      if (isApiError(error)) {
+        setErrorMessage(error.message)
+      } else {
+        setErrorMessage('Failed to download PBIP zip archive.')
       }
     } finally {
       setExporting(false)
@@ -604,7 +672,8 @@ function DashboardPage() {
             type="button"
             onClick={() => void handleExportPbip()}
             disabled={exporting}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {exporting ? 'Generating PBIP...' : 'Generate Default PBIP'}
           </button>
         </div>
@@ -769,15 +838,25 @@ function DashboardPage() {
             </p>
           </div>
 
-          {pbipBundle && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={handleDownloadJsonBundle}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              onClick={() => void handleDownloadZipBundle()}
+              disabled={exporting}
+              className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              Download Bundle (.json)
+              Download PBIP (.zip)
             </button>
-          )}
+            {pbipBundle && (
+              <button
+                type="button"
+                onClick={handleDownloadJsonBundle}
+                className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              >
+                Download Bundle (.json)
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -821,8 +900,8 @@ function DashboardPage() {
                   onClick={() => togglePage(page)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                     active
-                      ? 'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-                      : 'border-neutral-300 text-neutral-700 hover:bg-blue-600 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900'
+                      ? 'border-blue-600 bg-blue-600 text-white'
+                      : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900'
                   }`}
                 >
                   {page}
@@ -913,7 +992,7 @@ function DashboardPage() {
                       onClick={() => setKindFilter(kind)}
                       className={`rounded-md px-2.5 py-1 text-xs capitalize ${
                         kindFilter === kind
-                          ? 'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                          ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
                           : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                       }`}
                     >
@@ -937,7 +1016,7 @@ function DashboardPage() {
                       <th className="px-3 py-2 font-medium">Type</th>
                       <th className="px-3 py-2 font-medium">Table</th>
                       <th className="px-3 py-2 font-medium">Desc / Syn</th>
-                      <th className="px-3 py-2 font-right font-medium">
+                      <th className="px-3 py-2 text-right font-medium">
                         Score
                       </th>
                     </tr>

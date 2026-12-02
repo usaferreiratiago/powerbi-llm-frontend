@@ -979,8 +979,7 @@ function TmdlPage() {
                           type="button"
                           disabled={enriching}
                           onClick={() => void handleEnrich()}
-                          className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
-                        >
+                          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           {enriching ? 'Enriching...' : 'Enrich TMDL'}
                         </button>
                       )}
@@ -1068,19 +1067,8 @@ function TmdlPage() {
                       <div className="flex gap-2">
                         <button
                           type="button"
-                          onClick={() => setActiveTab('enriched')}
-                          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                            activeTab === 'enriched'
-                              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
-                              : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                          }`}
-                        >
-                          Enriched TMDL
-                        </button>
-                        <button
-                          type="button"
                           onClick={() => setActiveTab('raw')}
-                          className={`rounded-md px-3 py-1.5 text-xs font-medium ${
+                          className={`rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activeTab === 'raw'
                               ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
                               : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
@@ -1088,8 +1076,18 @@ function TmdlPage() {
                         >
                           Original Raw TMDL
                         </button>
+                                                <button
+                          type="button"
+                          onClick={() => setActiveTab('enriched')}
+                          className={`rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            activeTab === 'enriched'
+                              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                              : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                          }`}
+                        >
+                          Enriched TMDL
+                        </button>
                       </div>
-
                       {previewContent && (
                         <div className="flex items-center gap-2">
                           <button

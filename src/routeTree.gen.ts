@@ -15,12 +15,12 @@ import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAiRouteImport } from './routes/orgs.$orgId.ai'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
+import { Route as OrgsOrgIdDashboardRouteImport } from './routes/orgs.$orgId.dashboard'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
-import { Route as OrgsOrgIdDashboardRouteImport } from './routes/orgs.$orgId.dashboard'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -54,6 +54,11 @@ const OrgsOrgIdCompanyRoute = OrgsOrgIdCompanyRouteImport.update({
   path: '/company',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdDashboardRoute = OrgsOrgIdDashboardRouteImport.update({
+  id: '/dashboard',
+  path: '/dashboard',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdFabricRoute = OrgsOrgIdFabricRouteImport.update({
   id: '/fabric',
   path: '/fabric',
@@ -79,11 +84,6 @@ const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   path: '/tmdl',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdDashboardRoute = OrgsOrgIdDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => OrgsOrgIdRoute,
-} as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
   id: '/models/',
   path: '/models/',
@@ -101,12 +101,12 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -116,12 +116,12 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -133,12 +133,12 @@ export interface FileRoutesById {
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
+  '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/dashboard': typeof OrgsOrg
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -151,12 +151,12 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -166,12 +166,12 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -182,12 +182,12 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/ai'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/company'
+    | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
-    | '/orgs/$orgId/dashboard'    
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -242,6 +242,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdCompanyRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/dashboard': {
+      id: '/orgs/$orgId/dashboard'
+      path: '/dashboard'
+      fullPath: '/orgs/$orgId/dashboard'
+      preLoaderRoute: typeof OrgsOrgIdDashboardRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/fabric': {
       id: '/orgs/$orgId/fabric'
       path: '/fabric'
@@ -277,13 +284,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/dashboard': {
-      id: '/orgs/$orgId/dashboard'
-      path: '/dashboard'
-      fullPath: '/orgs/$orgId/dashboard'
-      preLoaderRoute: typeof OrgsOrgIdDashboardRouteImport
-      parentRoute: typeof OrgsOrgIdRoute
-    }
     '/orgs/$orgId/models/': {
       id: '/orgs/$orgId/models/'
       path: '/models'
@@ -305,6 +305,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAiRoute: typeof OrgsOrgIdAiRoute
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
   OrgsOrgIdCompanyRoute: typeof OrgsOrgIdCompanyRoute
+  OrgsOrgIdDashboardRoute: typeof OrgsOrgIdDashboardRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
@@ -319,6 +320,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAiRoute: OrgsOrgIdAiRoute,
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
   OrgsOrgIdCompanyRoute: OrgsOrgIdCompanyRoute,
+  OrgsOrgIdDashboardRoute: OrgsOrgIdDashboardRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,

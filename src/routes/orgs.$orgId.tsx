@@ -1,6 +1,6 @@
 import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Boxes, ChevronsUpDown, History, LayoutDashboard, LogOut, Menu, Users, SigmaIcon, CpuAi, BuildingComplex, SquareKanbanPlus } from "lucide-react";
+import { BookOpen, Boxes, ChevronsUpDown, History, LayoutDashboard, LogOut, Menu, Users, SigmaIcon, CpuAi, BuildingComplex, SquareKanbanPlus, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,6 +41,7 @@ function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) 
     { to: "/orgs/$orgId/measures" as const, label: "Measures", icon: SigmaIcon },
     { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
     { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
+    { to: "/orgs/$orgId/chat" as const, label: "Chat", icon: MessageSquare },
     { to: "/orgs/$orgId/dashboard" as const, label: "Dashboard", icon: SquareKanbanPlus },
     { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },
     ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),

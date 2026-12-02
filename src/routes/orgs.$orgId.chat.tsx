@@ -848,7 +848,7 @@ function ChatPage() {
               <button
                 type="submit"
                 disabled={sending || !question.trim()}
-                className="shrink-0 rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                className="shrink-0 rounded-md bg-yellow-600 px-5 py-2 text-sm font-medium text-white hover:bg-yellow-500 disabled:opacity-50"
               >
                 {sending ? 'Sending...' : 'Send'}
               </button>

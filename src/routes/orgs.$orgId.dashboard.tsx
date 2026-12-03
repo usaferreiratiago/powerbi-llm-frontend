@@ -990,10 +990,10 @@ function DashboardPage() {
                       key={kind}
                       type="button"
                       onClick={() => setKindFilter(kind)}
-                      className={`rounded-md px-2.5 py-1 text-xs capitalize ${
+                      className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         kindFilter === kind
-                          ? 'className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-                          : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                          ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                          : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                       }`}
                     >
                       {kind}

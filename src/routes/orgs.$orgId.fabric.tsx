@@ -57,7 +57,11 @@ class ApiError extends Error {
 type FabricStatusResponse = {
   organizationId: string
   endpoint: string
+  configSource?: 'database' | 'environment'
   hasDefaultToken: boolean
+  hasServicePrincipal?: boolean
+  pbiWorkspaceId?: string | null
+  pbiDatasetId?: string | null
   semanticModelCount: number
   probeRequested: boolean
 }
@@ -776,7 +780,8 @@ function FabricPage() {
             type="button"
             onClick={() => void syncTools()}
             disabled={toolsLoading || !hasTokenAvailable}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
             {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
           </button>
         </div>
@@ -815,12 +820,16 @@ function FabricPage() {
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-                Server Token Configured
+                Auth &amp; Config Source
               </dt>
               <dd className="mt-1 text-sm font-medium">
                 {status.hasDefaultToken
-                  ? 'Yes (Environment)'
-                  : 'No (Enter Entra token below)'}
+                  ? `Ready (${
+                      status.hasServicePrincipal
+                        ? 'OAuth2 Service Principal'
+                        : 'Static Token'
+                    } · ${status.configSource ?? 'environment'})`
+                  : 'Not configured (Enter token below)'}
               </dd>
             </div>
 
@@ -830,6 +839,7 @@ function FabricPage() {
               </dt>
               <dd className="mt-1 text-sm font-medium">
                 {status.semanticModelCount}
+                {status.pbiWorkspaceId ? ` · WS: ${status.pbiWorkspaceId}` : ''}
               </dd>
             </div>
           </dl>
@@ -849,7 +859,10 @@ function FabricPage() {
             value={workspaceId}
             onChange={(event) => setWorkspaceId(event.target.value)}
             maxLength={LIMITS.workspaceId}
-            placeholder="e.g. 00000000-0000-0000-0000-000000000000"
+            placeholder={
+              status?.pbiWorkspaceId ||
+              'e.g. 00000000-0000-0000-0000-000000000000'
+            }
             className={fieldClass}
           />
         </label>
@@ -1028,7 +1041,9 @@ function FabricPage() {
                 <button
                   type="submit"
                   disabled={executingTool || !hasTokenAvailable}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">                  {executingTool ? 'Executing...' : 'Run tool'}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {executingTool ? 'Executing...' : 'Run tool'}
                 </button>
               </div>
             </form>
@@ -1083,7 +1098,9 @@ function FabricPage() {
               <button
                 type="submit"
                 disabled={sendingRpc || !hasTokenAvailable}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
               </button>
             </div>
           </form>

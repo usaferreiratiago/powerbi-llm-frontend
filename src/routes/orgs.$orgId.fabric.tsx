@@ -27,6 +27,10 @@ const LIMITS = {
   method: 120,
   toolName: 120,
   workspaceId: 120,
+  datasetId: 120,
+  tenantId: 120,
+  clientId: 120,
+  clientSecret: 512,
   jsonPayload: 20000,
 } as const
 
@@ -52,6 +56,28 @@ class ApiError extends Error {
     this.status = status
     this.body = body
   }
+}
+
+type FabricCredentialsForm = {
+  entraClientId: string
+  entraClientSecret: string
+  entraTenantId: string
+  pbiTenantId: string
+  pbiClientId: string
+  pbiClientSecret: string
+  pbiWorkspaceId: string
+  pbiDatasetId: string
+}
+
+type FabricConfigResponse = {
+  entraClientId?: string | null
+  entraTenantId?: string | null
+  hasEntraClientSecret?: boolean
+  pbiTenantId?: string | null
+  pbiClientId?: string | null
+  hasPbiClientSecret?: boolean
+  pbiWorkspaceId?: string | null
+  pbiDatasetId?: string | null
 }
 
 type FabricStatusResponse = {
@@ -90,6 +116,17 @@ type ToolsListResult = {
 }
 
 type ActiveTab = 'tools' | 'rpc'
+
+const EMPTY_CREDENTIALS: FabricCredentialsForm = {
+  entraClientId: '',
+  entraClientSecret: '',
+  entraTenantId: '',
+  pbiTenantId: '',
+  pbiClientId: '',
+  pbiClientSecret: '',
+  pbiWorkspaceId: '',
+  pbiDatasetId: '',
+}
 
 /* -------------------------------------------------------------------------- */
 /* Authentication                                                             */
@@ -425,7 +462,7 @@ function formatApiError(error: unknown, fallback: string): string {
     if (error.status === 502 && error.body && typeof error.body === 'object') {
       const body = error.body as ApiErrorResponse
       if (body.status === 401) {
-        return 'Microsoft Fabric rejected the Entra ID access token (401 Unauthorized). Ensure the token is valid, unexpired, and issued for Power BI / Fabric scopes.'
+        return 'Microsoft Fabric rejected the Entra ID access token (401 Unauthorized). Ensure the credentials or token are valid, unexpired, and issued for Power BI / Fabric scopes.'
       }
       if (body.details) {
         return `${error.message} Details: ${
@@ -452,6 +489,19 @@ function FabricPage() {
   const [statusError, setStatusError] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tools')
+
+  // Microsoft Entra ID & Power BI credentials
+  const [credentials, setCredentials] =
+    useState<FabricCredentialsForm>(EMPTY_CREDENTIALS)
+  const [savedSecretFlags, setSavedSecretFlags] = useState({
+    hasEntraClientSecret: false,
+    hasPbiClientSecret: false,
+  })
+  const [savingConfig, setSavingConfig] = useState(false)
+  const [configFeedback, setConfigFeedback] = useState<{
+    type: 'success' | 'error'
+    message: string
+  } | null>(null)
 
   // Shared connection overrides (optional)
   const [workspaceId, setWorkspaceId] = useState('')
@@ -490,6 +540,14 @@ function FabricPage() {
 
   const statusRequestId = useRef(0)
 
+  const updateCredentialField = (
+    field: keyof FabricCredentialsForm,
+    value: string,
+  ) => {
+    setCredentials((prev) => ({ ...prev, [field]: value }))
+    setConfigFeedback(null)
+  }
+
   const sanitizeTokenInput = (raw: string): string => {
     const trimmed = raw.trim()
     return trimmed.toLowerCase().startsWith('bearer ')
@@ -497,15 +555,91 @@ function FabricPage() {
       : trimmed
   }
 
+  const hasEnteredCredentials = useMemo(() => {
+    return Object.values(credentials).some((val) => val.trim().length > 0)
+  }, [credentials])
+
+  const buildCredentialsPayload = useCallback(() => {
+    const trimmedWsOverride = workspaceId.trim()
+    const payload: Record<string, string> = {}
+
+    if (credentials.entraClientId.trim()) {
+      payload.entraClientId = credentials.entraClientId.trim()
+    }
+    if (credentials.entraClientSecret.trim()) {
+      payload.entraClientSecret = credentials.entraClientSecret.trim()
+    }
+    if (credentials.entraTenantId.trim()) {
+      payload.entraTenantId = credentials.entraTenantId.trim()
+    }
+    if (credentials.pbiTenantId.trim()) {
+      payload.pbiTenantId = credentials.pbiTenantId.trim()
+    }
+    if (credentials.pbiClientId.trim()) {
+      payload.pbiClientId = credentials.pbiClientId.trim()
+    }
+    if (credentials.pbiClientSecret.trim()) {
+      payload.pbiClientSecret = credentials.pbiClientSecret.trim()
+    }
+
+    const effectiveWorkspaceId =
+      trimmedWsOverride || credentials.pbiWorkspaceId.trim()
+    if (effectiveWorkspaceId) {
+      payload.pbiWorkspaceId = effectiveWorkspaceId
+    }
+    if (credentials.pbiDatasetId.trim()) {
+      payload.pbiDatasetId = credentials.pbiDatasetId.trim()
+    }
+
+    return payload
+  }, [credentials, workspaceId])
+
   const buildOptionalAuthContext = useCallback(() => {
-    const trimmedWs = workspaceId.trim()
+    const trimmedWs =
+      workspaceId.trim() || credentials.pbiWorkspaceId.trim()
     const cleanToken = sanitizeTokenInput(accessTokenOverride)
+    const credsPayload = buildCredentialsPayload()
 
     return {
       ...(trimmedWs ? { workspaceId: trimmedWs } : {}),
       ...(cleanToken ? { accessToken: cleanToken } : {}),
+      ...(Object.keys(credsPayload).length > 0
+        ? { fabricConfig: credsPayload }
+        : {}),
     }
-  }, [workspaceId, accessTokenOverride])
+  }, [
+    workspaceId,
+    credentials.pbiWorkspaceId,
+    accessTokenOverride,
+    buildCredentialsPayload,
+  ])
+
+  const loadSavedConfig = useCallback(async () => {
+    try {
+      const cfg = await request<FabricConfigResponse>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/config`,
+      )
+      if (!cfg || typeof cfg !== 'object') {
+        return
+      }
+      setCredentials((prev) => ({
+        entraClientId: cfg.entraClientId ?? prev.entraClientId,
+        entraClientSecret: prev.entraClientSecret,
+        entraTenantId: cfg.entraTenantId ?? prev.entraTenantId,
+        pbiTenantId: cfg.pbiTenantId ?? prev.pbiTenantId,
+        pbiClientId: cfg.pbiClientId ?? prev.pbiClientId,
+        pbiClientSecret: prev.pbiClientSecret,
+        pbiWorkspaceId: cfg.pbiWorkspaceId ?? prev.pbiWorkspaceId,
+        pbiDatasetId: cfg.pbiDatasetId ?? prev.pbiDatasetId,
+      }))
+      setSavedSecretFlags({
+        hasEntraClientSecret: Boolean(cfg.hasEntraClientSecret),
+        hasPbiClientSecret: Boolean(cfg.hasPbiClientSecret),
+      })
+    } catch {
+      // Optional config endpoint may not exist yet; keep manual/session form state.
+    }
+  }, [orgId])
 
   const loadStatus = useCallback(async () => {
     const currentRequest = ++statusRequestId.current
@@ -522,6 +656,18 @@ function FabricPage() {
       }
 
       setStatus(data)
+      if (data.pbiWorkspaceId) {
+        setCredentials((prev) => ({
+          ...prev,
+          pbiWorkspaceId: prev.pbiWorkspaceId || data.pbiWorkspaceId || '',
+        }))
+      }
+      if (data.pbiDatasetId) {
+        setCredentials((prev) => ({
+          ...prev,
+          pbiDatasetId: prev.pbiDatasetId || data.pbiDatasetId || '',
+        }))
+      }
     } catch (error) {
       if (currentRequest !== statusRequestId.current) {
         return
@@ -539,6 +685,66 @@ function FabricPage() {
       }
     }
   }, [orgId])
+
+  const handleSaveCredentials = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (savingConfig) {
+      return
+    }
+
+    setSavingConfig(true)
+    setConfigFeedback(null)
+
+    try {
+      const payload = {
+        entraClientId: credentials.entraClientId.trim() || null,
+        ...(credentials.entraClientSecret.trim()
+          ? { entraClientSecret: credentials.entraClientSecret.trim() }
+          : {}),
+        entraTenantId: credentials.entraTenantId.trim() || null,
+        pbiTenantId: credentials.pbiTenantId.trim() || null,
+        pbiClientId: credentials.pbiClientId.trim() || null,
+        ...(credentials.pbiClientSecret.trim()
+          ? { pbiClientSecret: credentials.pbiClientSecret.trim() }
+          : {}),
+        pbiWorkspaceId: credentials.pbiWorkspaceId.trim() || null,
+        pbiDatasetId: credentials.pbiDatasetId.trim() || null,
+      }
+
+      await request<FabricConfigResponse>(
+        `/organizations/${encodeURIComponent(orgId)}/fabric/config`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        },
+      )
+
+      if (credentials.entraClientSecret.trim()) {
+        setSavedSecretFlags((prev) => ({ ...prev, hasEntraClientSecret: true }))
+        setCredentials((prev) => ({ ...prev, entraClientSecret: '' }))
+      }
+      if (credentials.pbiClientSecret.trim()) {
+        setSavedSecretFlags((prev) => ({ ...prev, hasPbiClientSecret: true }))
+        setCredentials((prev) => ({ ...prev, pbiClientSecret: '' }))
+      }
+
+      setConfigFeedback({
+        type: 'success',
+        message: 'Entra ID and Power BI configuration saved.',
+      })
+      await loadStatus()
+    } catch (error) {
+      setConfigFeedback({
+        type: 'error',
+        message: formatApiError(
+          error,
+          'Unable to persist configuration to backend. Credentials will still be sent with MCP requests in this session.',
+        ),
+      })
+    } finally {
+      setSavingConfig(false)
+    }
+  }
 
   const syncTools = useCallback(async () => {
     setToolsLoading(true)
@@ -584,14 +790,15 @@ function FabricPage() {
     }
   }, [orgId, buildOptionalAuthContext])
 
-  // Load connection status once per organization
+  // Load connection status and saved credentials once per organization
   useEffect(() => {
     void loadStatus()
+    void loadSavedConfig()
 
     return () => {
       statusRequestId.current += 1
     }
-  }, [loadStatus])
+  }, [loadStatus, loadSavedConfig])
 
   // Only auto-sync tools if the server already has a default token configured
   useEffect(() => {
@@ -744,9 +951,10 @@ function FabricPage() {
     }
   }
 
-  const hasTokenAvailable =
+  const hasAuthContextAvailable =
     Boolean(status?.hasDefaultToken) ||
-    Boolean(sanitizeTokenInput(accessTokenOverride))
+    Boolean(sanitizeTokenInput(accessTokenOverride)) ||
+    hasEnteredCredentials
 
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
@@ -760,9 +968,9 @@ function FabricPage() {
           </h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Inspect MCP tools, execute Power BI queries or metadata tools, and
-            send JSON-RPC 2.0 calls against your Microsoft Fabric Power BI MCP
-            endpoint.
+            Configure Microsoft Entra ID and Power BI credentials, inspect MCP
+            tools, execute Power BI queries or metadata tools, and send JSON-RPC
+            2.0 calls against your Fabric Power BI MCP endpoint.
           </p>
         </div>
 
@@ -779,7 +987,7 @@ function FabricPage() {
           <button
             type="button"
             onClick={() => void syncTools()}
-            disabled={toolsLoading || !hasTokenAvailable}
+            disabled={toolsLoading || !hasAuthContextAvailable}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
@@ -829,7 +1037,9 @@ function FabricPage() {
                         ? 'OAuth2 Service Principal'
                         : 'Static Token'
                     } · ${status.configSource ?? 'environment'})`
-                  : 'Not configured (Enter token below)'}
+                  : hasEnteredCredentials
+                    ? 'Ready (Form Credentials)'
+                    : 'Not configured (Enter credentials below)'}
               </dd>
             </div>
 
@@ -846,20 +1056,221 @@ function FabricPage() {
         )}
       </section>
 
-      {/* Optional workspace & token override controls */}
+      {/* Microsoft Entra ID (Login) & Power BI Credentials */}
+      <section
+        aria-label="Microsoft Entra ID and Power BI configuration"
+        className="mb-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-semibold">
+              Entra ID &amp; Power BI Credentials
+            </h2>
+            <p className="text-xs text-neutral-500">
+              Provide Entra ID login and Power BI service principal / workspace
+              / dataset values.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCredentials(EMPTY_CREDENTIALS)
+              setConfigFeedback(null)
+            }}
+            className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            Clear fields
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveCredentials} className="space-y-5">
+          <div>
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Microsoft Entra ID (Login)
+            </h3>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  ENTRA_CLIENT_ID
+                </span>
+                <input
+                  value={credentials.entraClientId}
+                  onChange={(e) =>
+                    updateCredentialField('entraClientId', e.target.value)
+                  }
+                  maxLength={LIMITS.clientId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  ENTRA_CLIENT_SECRET
+                </span>
+                <input
+                  type="password"
+                  value={credentials.entraClientSecret}
+                  onChange={(e) =>
+                    updateCredentialField('entraClientSecret', e.target.value)
+                  }
+                  maxLength={LIMITS.clientSecret}
+                  autoComplete="off"
+                  placeholder={
+                    savedSecretFlags.hasEntraClientSecret
+                      ? 'Saved (enter new value to replace)'
+                      : 'Enter Entra client secret'
+                  }
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  ENTRA_TENANT_ID
+                </span>
+                <input
+                  value={credentials.entraTenantId}
+                  onChange={(e) =>
+                    updateCredentialField('entraTenantId', e.target.value)
+                  }
+                  maxLength={LIMITS.tenantId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+              Power BI
+            </h3>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  PBI_TENANT_ID
+                </span>
+                <input
+                  value={credentials.pbiTenantId}
+                  onChange={(e) =>
+                    updateCredentialField('pbiTenantId', e.target.value)
+                  }
+                  maxLength={LIMITS.tenantId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  PBI_CLIENT_ID
+                </span>
+                <input
+                  value={credentials.pbiClientId}
+                  onChange={(e) =>
+                    updateCredentialField('pbiClientId', e.target.value)
+                  }
+                  maxLength={LIMITS.clientId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  PBI_CLIENT_SECRET
+                </span>
+                <input
+                  type="password"
+                  value={credentials.pbiClientSecret}
+                  onChange={(e) =>
+                    updateCredentialField('pbiClientSecret', e.target.value)
+                  }
+                  maxLength={LIMITS.clientSecret}
+                  autoComplete="off"
+                  placeholder={
+                    savedSecretFlags.hasPbiClientSecret
+                      ? 'Saved (enter new value to replace)'
+                      : 'Enter Power BI client secret'
+                  }
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  PBI_WORKSPACE_ID
+                </span>
+                <input
+                  value={credentials.pbiWorkspaceId}
+                  onChange={(e) =>
+                    updateCredentialField('pbiWorkspaceId', e.target.value)
+                  }
+                  maxLength={LIMITS.workspaceId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+
+              <label className="block text-sm">
+                <span className="mb-1 block font-mono text-xs font-medium">
+                  PBI_DATASET_ID
+                </span>
+                <input
+                  value={credentials.pbiDatasetId}
+                  onChange={(e) =>
+                    updateCredentialField('pbiDatasetId', e.target.value)
+                  }
+                  maxLength={LIMITS.datasetId}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  className={`${fieldClass} font-mono`}
+                />
+              </label>
+            </div>
+          </div>
+
+          {configFeedback && (
+            <p
+              role={configFeedback.type === 'error' ? 'alert' : 'status'}
+              className={`text-sm ${
+                configFeedback.type === 'error'
+                  ? 'text-red-600 dark:text-red-400'
+                  : 'text-emerald-600 dark:text-emerald-400'
+              }`}
+            >
+              {configFeedback.message}
+            </p>
+          )}
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={savingConfig}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              {savingConfig ? 'Saving...' : 'Save Credentials'}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Optional workspace & bearer token override controls */}
       <section
         aria-label="Fabric session overrides"
         className="mb-6 grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-2 dark:border-neutral-800"
       >
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Fabric Workspace ID (optional)
+            Fabric Workspace ID Override (optional)
           </span>
           <input
             value={workspaceId}
             onChange={(event) => setWorkspaceId(event.target.value)}
             maxLength={LIMITS.workspaceId}
             placeholder={
+              credentials.pbiWorkspaceId ||
               status?.pbiWorkspaceId ||
               'e.g. 00000000-0000-0000-0000-000000000000'
             }
@@ -869,8 +1280,7 @@ function FabricPage() {
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Entra / Fabric Access Token{' '}
-            {status?.hasDefaultToken ? '(optional override)' : '(required)'}
+            Direct Bearer Access Token (optional override)
           </span>
           <input
             type="password"
@@ -957,9 +1367,9 @@ function FabricPage() {
 
             {!toolsLoading && !toolsError && filteredTools.length === 0 && (
               <p className="py-6 text-center text-sm text-neutral-500">
-                {hasTokenAvailable
+                {hasAuthContextAvailable
                   ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
-                  : 'Enter a valid Microsoft Entra ID access token above and click "Sync MCP tools".'}
+                  : 'Enter Entra ID / Power BI credentials or a bearer token above and click "Sync MCP tools".'}
               </p>
             )}
 
@@ -1040,7 +1450,7 @@ function FabricPage() {
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={executingTool || !hasTokenAvailable}
+                  disabled={executingTool || !hasAuthContextAvailable}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {executingTool ? 'Executing...' : 'Run tool'}
@@ -1097,7 +1507,7 @@ function FabricPage() {
             <div className="flex justify-end">
               <button
                 type="submit"
-                disabled={sendingRpc || !hasTokenAvailable}
+                disabled={sendingRpc || !hasAuthContextAvailable}
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}

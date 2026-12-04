@@ -28,9 +28,10 @@ const LIMITS = {
   toolName: 120,
   workspaceId: 120,
   datasetId: 120,
-  tenantId: 120,
-  clientId: 120,
+  tenantId: 255,
+  clientId: 255,
   clientSecret: 512,
+  tmdlVersion: 120,
   jsonPayload: 20000,
 } as const
 
@@ -78,16 +79,21 @@ type FabricConfigResponse = {
   hasPbiClientSecret?: boolean
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
+  queryTool?: string
+  schemaTool?: string
 }
 
 type FabricStatusResponse = {
   organizationId: string
   endpoint: string
+  queryTool?: string
+  schemaTool?: string
   configSource?: 'database' | 'environment'
   hasDefaultToken: boolean
   hasServicePrincipal?: boolean
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
+  semanticModelId?: string | null
   semanticModelCount: number
   probeRequested: boolean
 }
@@ -267,17 +273,12 @@ function getToken(): string | null {
     // Ignore storage read errors in restricted environments.
   }
 
-  let fallbackExpiredToken: string | null = null
-
   for (const storage of storages) {
     for (const key of TOKEN_STORAGE_KEYS) {
       try {
         const token = extractToken(storage.getItem(key))
-        if (token) {
-          if (isJwtValid(token)) {
-            return token
-          }
-          fallbackExpiredToken ??= token
+        if (token && isJwtValid(token)) {
+          return token
         }
       } catch {
         // Ignore storage read errors.
@@ -294,11 +295,8 @@ function getToken(): string | null {
         }
 
         const token = extractToken(storage.getItem(key), 0, true)
-        if (token) {
-          if (isJwtValid(token)) {
-            return token
-          }
-          fallbackExpiredToken ??= token
+        if (token && isJwtValid(token)) {
+          return token
         }
       }
     } catch {
@@ -306,7 +304,7 @@ function getToken(): string | null {
     }
   }
 
-  return fallbackExpiredToken
+  return null
 }
 
 /* -------------------------------------------------------------------------- */
@@ -364,7 +362,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(url, {
       ...init,
       headers,
-      credentials: token ? 'omit' : 'include',
+      credentials: 'include',
       cache: 'no-store',
     })
   } catch {
@@ -462,7 +460,7 @@ function formatApiError(error: unknown, fallback: string): string {
     if (error.status === 502 && error.body && typeof error.body === 'object') {
       const body = error.body as ApiErrorResponse
       if (body.status === 401) {
-        return 'Microsoft Fabric rejected the Entra ID access token (401 Unauthorized). Ensure the credentials or token are valid, unexpired, and issued for Power BI / Fabric scopes.'
+        return 'Microsoft Fabric rejected the bearer token (401 Unauthorized). Verify that the token is unexpired, has Power BI / Fabric audience and scopes (Dataset.Read.All / Workspace.Read.All), and was not pasted as an expired token.'
       }
       if (body.details) {
         return `${error.message} Details: ${
@@ -505,6 +503,7 @@ function FabricPage() {
 
   // Shared connection overrides (optional)
   const [workspaceId, setWorkspaceId] = useState('')
+  const [tmdlVersion, setTmdlVersion] = useState('')
   const [accessTokenOverride, setAccessTokenOverride] = useState('')
 
   // Discovered MCP tools
@@ -514,8 +513,16 @@ function FabricPage() {
   const [toolFilter, setToolFilter] = useState('')
 
   // Tool call state
-  const [selectedToolName, setSelectedToolName] = useState('list_workspaces')
-  const [toolArgumentsText, setToolArgumentsText] = useState('{}')
+  const [selectedToolName, setSelectedToolName] = useState('ExecuteQuery')
+  const [toolArgumentsText, setToolArgumentsText] = useState(
+    JSON.stringify(
+      {
+        daxQuery: 'EVALUATE ROW("MeasureValue", 1)',
+      },
+      null,
+      2,
+    ),
+  )
   const [executingTool, setExecutingTool] = useState(false)
   const [toolActionError, setToolActionError] = useState<string | null>(null)
 
@@ -559,60 +566,19 @@ function FabricPage() {
     return Object.values(credentials).some((val) => val.trim().length > 0)
   }, [credentials])
 
-  const buildCredentialsPayload = useCallback(() => {
-    const trimmedWsOverride = workspaceId.trim()
-    const payload: Record<string, string> = {}
-
-    if (credentials.entraClientId.trim()) {
-      payload.entraClientId = credentials.entraClientId.trim()
-    }
-    if (credentials.entraClientSecret.trim()) {
-      payload.entraClientSecret = credentials.entraClientSecret.trim()
-    }
-    if (credentials.entraTenantId.trim()) {
-      payload.entraTenantId = credentials.entraTenantId.trim()
-    }
-    if (credentials.pbiTenantId.trim()) {
-      payload.pbiTenantId = credentials.pbiTenantId.trim()
-    }
-    if (credentials.pbiClientId.trim()) {
-      payload.pbiClientId = credentials.pbiClientId.trim()
-    }
-    if (credentials.pbiClientSecret.trim()) {
-      payload.pbiClientSecret = credentials.pbiClientSecret.trim()
-    }
-
-    const effectiveWorkspaceId =
-      trimmedWsOverride || credentials.pbiWorkspaceId.trim()
-    if (effectiveWorkspaceId) {
-      payload.pbiWorkspaceId = effectiveWorkspaceId
-    }
-    if (credentials.pbiDatasetId.trim()) {
-      payload.pbiDatasetId = credentials.pbiDatasetId.trim()
-    }
-
-    return payload
-  }, [credentials, workspaceId])
-
-  const buildOptionalAuthContext = useCallback(() => {
+  // Only send fields supported by FabricMcpRequestDto / CallFabricToolDto
+  const buildMcpContext = useCallback(() => {
     const trimmedWs =
       workspaceId.trim() || credentials.pbiWorkspaceId.trim()
     const cleanToken = sanitizeTokenInput(accessTokenOverride)
-    const credsPayload = buildCredentialsPayload()
+    const trimmedTmdl = tmdlVersion.trim()
 
     return {
       ...(trimmedWs ? { workspaceId: trimmedWs } : {}),
       ...(cleanToken ? { accessToken: cleanToken } : {}),
-      ...(Object.keys(credsPayload).length > 0
-        ? { fabricConfig: credsPayload }
-        : {}),
+      ...(trimmedTmdl ? { tmdlVersion: trimmedTmdl } : {}),
     }
-  }, [
-    workspaceId,
-    credentials.pbiWorkspaceId,
-    accessTokenOverride,
-    buildCredentialsPayload,
-  ])
+  }, [workspaceId, credentials.pbiWorkspaceId, accessTokenOverride, tmdlVersion])
 
   const loadSavedConfig = useCallback(async () => {
     try {
@@ -636,6 +602,11 @@ function FabricPage() {
         hasEntraClientSecret: Boolean(cfg.hasEntraClientSecret),
         hasPbiClientSecret: Boolean(cfg.hasPbiClientSecret),
       })
+      if (cfg.queryTool) {
+        setSelectedToolName((current) =>
+          current === 'ExecuteQuery' ? cfg.queryTool! : current,
+        )
+      }
     } catch {
       // Optional config endpoint may not exist yet; keep manual/session form state.
     }
@@ -662,10 +633,11 @@ function FabricPage() {
           pbiWorkspaceId: prev.pbiWorkspaceId || data.pbiWorkspaceId || '',
         }))
       }
-      if (data.pbiDatasetId) {
+      const modelId = data.pbiDatasetId || data.semanticModelId
+      if (modelId) {
         setCredentials((prev) => ({
           ...prev,
-          pbiDatasetId: prev.pbiDatasetId || data.pbiDatasetId || '',
+          pbiDatasetId: prev.pbiDatasetId || modelId,
         }))
       }
     } catch (error) {
@@ -697,18 +669,18 @@ function FabricPage() {
 
     try {
       const payload = {
-        entraClientId: credentials.entraClientId.trim() || null,
+        entraClientId: credentials.entraClientId.trim() || undefined,
         ...(credentials.entraClientSecret.trim()
           ? { entraClientSecret: credentials.entraClientSecret.trim() }
           : {}),
-        entraTenantId: credentials.entraTenantId.trim() || null,
-        pbiTenantId: credentials.pbiTenantId.trim() || null,
-        pbiClientId: credentials.pbiClientId.trim() || null,
+        entraTenantId: credentials.entraTenantId.trim() || undefined,
+        pbiTenantId: credentials.pbiTenantId.trim() || undefined,
+        pbiClientId: credentials.pbiClientId.trim() || undefined,
         ...(credentials.pbiClientSecret.trim()
           ? { pbiClientSecret: credentials.pbiClientSecret.trim() }
           : {}),
-        pbiWorkspaceId: credentials.pbiWorkspaceId.trim() || null,
-        pbiDatasetId: credentials.pbiDatasetId.trim() || null,
+        pbiWorkspaceId: credentials.pbiWorkspaceId.trim() || undefined,
+        pbiDatasetId: credentials.pbiDatasetId.trim() || undefined,
       }
 
       await request<FabricConfigResponse>(
@@ -738,7 +710,7 @@ function FabricPage() {
         type: 'error',
         message: formatApiError(
           error,
-          'Unable to persist configuration to backend. Credentials will still be sent with MCP requests in this session.',
+          'Unable to persist configuration to backend.',
         ),
       })
     } finally {
@@ -756,7 +728,7 @@ function FabricPage() {
         `/organizations/${encodeURIComponent(orgId)}/fabric/mcp/tools/list`,
         {
           method: 'POST',
-          body: JSON.stringify(buildOptionalAuthContext()),
+          body: JSON.stringify(buildMcpContext()),
         },
       )
 
@@ -788,7 +760,7 @@ function FabricPage() {
     } finally {
       setToolsLoading(false)
     }
-  }, [orgId, buildOptionalAuthContext])
+  }, [orgId, buildMcpContext])
 
   // Load connection status and saved credentials once per organization
   useEffect(() => {
@@ -854,6 +826,16 @@ function FabricPage() {
       return
     }
 
+    const effectiveModelId = credentials.pbiDatasetId.trim()
+    const mergedArgs: Record<string, unknown> = {
+      ...(effectiveModelId &&
+      !parsedArgs.value.semanticModelId &&
+      !parsedArgs.value.datasetId
+        ? { semanticModelId: effectiveModelId }
+        : {}),
+      ...parsedArgs.value,
+    }
+
     setExecutingTool(true)
     setToolActionError(null)
 
@@ -864,8 +846,8 @@ function FabricPage() {
           method: 'POST',
           body: JSON.stringify({
             toolName: name,
-            arguments: parsedArgs.value,
-            ...buildOptionalAuthContext(),
+            arguments: mergedArgs,
+            ...buildMcpContext(),
           }),
         },
       )
@@ -930,7 +912,7 @@ function FabricPage() {
           body: JSON.stringify({
             method,
             params: parsedParams.value,
-            ...buildOptionalAuthContext(),
+            ...buildMcpContext(),
           }),
         },
       )
@@ -1024,6 +1006,12 @@ function FabricPage() {
               <dd className="mt-1 break-all font-mono text-sm">
                 {status.endpoint}
               </dd>
+              {(status.queryTool || status.schemaTool) && (
+                <dd className="mt-1 font-mono text-xs text-neutral-500">
+                  Query: {status.queryTool ?? 'ExecuteQuery'} · Schema:{' '}
+                  {status.schemaTool ?? 'GetSemanticModelSchema'}
+                </dd>
+              )}
             </div>
 
             <div>
@@ -1068,7 +1056,7 @@ function FabricPage() {
             </h2>
             <p className="text-xs text-neutral-500">
               Provide Entra ID login and Power BI service principal / workspace
-              / dataset values.
+              / semantic model values.
             </p>
           </div>
 
@@ -1256,10 +1244,10 @@ function FabricPage() {
         </form>
       </section>
 
-      {/* Optional workspace & bearer token override controls */}
+      {/* Optional workspace, TMDL version & bearer token override controls */}
       <section
         aria-label="Fabric session overrides"
-        className="mb-6 grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-2 dark:border-neutral-800"
+        className="mb-6 grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-3 dark:border-neutral-800"
       >
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
@@ -1274,6 +1262,19 @@ function FabricPage() {
               status?.pbiWorkspaceId ||
               'e.g. 00000000-0000-0000-0000-000000000000'
             }
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            TMDL Version (optional)
+          </span>
+          <input
+            value={tmdlVersion}
+            onChange={(event) => setTmdlVersion(event.target.value)}
+            maxLength={LIMITS.tmdlVersion}
+            placeholder="e.g. original or enriched"
             className={fieldClass}
           />
         </label>
@@ -1419,7 +1420,7 @@ function FabricPage() {
                   value={selectedToolName}
                   onChange={(event) => setSelectedToolName(event.target.value)}
                   maxLength={LIMITS.toolName}
-                  placeholder="e.g. list_workspaces or execute_dax"
+                  placeholder="e.g. ExecuteQuery or GetSemanticModelSchema"
                   required
                   className={`${fieldClass} font-mono`}
                 />

@@ -7,6 +7,7 @@ import {
   useState,
 } from 'react'
 import type { FormEvent } from 'react'
+import { FabricSettingsPanel } from '@/components/fabric/FabricSettingsPanel'
 
 export const Route = createFileRoute('/orgs/$orgId/fabric')({
   component: FabricPage,
@@ -27,10 +28,6 @@ const LIMITS = {
   method: 120,
   toolName: 120,
   workspaceId: 120,
-  datasetId: 120,
-  tenantId: 255,
-  clientId: 255,
-  clientSecret: 512,
   tmdlVersion: 120,
   jsonPayload: 20000,
 } as const
@@ -59,24 +56,7 @@ class ApiError extends Error {
   }
 }
 
-type FabricCredentialsForm = {
-  entraClientId: string
-  entraClientSecret: string
-  entraTenantId: string
-  pbiTenantId: string
-  pbiClientId: string
-  pbiClientSecret: string
-  pbiWorkspaceId: string
-  pbiDatasetId: string
-}
-
 type FabricConfigResponse = {
-  entraClientId?: string | null
-  entraTenantId?: string | null
-  hasEntraClientSecret?: boolean
-  pbiTenantId?: string | null
-  pbiClientId?: string | null
-  hasPbiClientSecret?: boolean
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
   queryTool?: string
@@ -123,22 +103,12 @@ type ToolsListResult = {
 
 type ActiveTab = 'tools' | 'rpc'
 
-const EMPTY_CREDENTIALS: FabricCredentialsForm = {
-  entraClientId: '',
-  entraClientSecret: '',
-  entraTenantId: '',
-  pbiTenantId: '',
-  pbiClientId: '',
-  pbiClientSecret: '',
-  pbiWorkspaceId: '',
-  pbiDatasetId: '',
-}
-
 /* -------------------------------------------------------------------------- */
 /* Authentication                                                             */
 /* -------------------------------------------------------------------------- */
 
 const TOKEN_STORAGE_KEYS = [
+  'pbi-llm.token',
   'accessToken',
   'access_token',
   'token',
@@ -488,18 +458,9 @@ function FabricPage() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('tools')
 
-  // Microsoft Entra ID & Power BI credentials
-  const [credentials, setCredentials] =
-    useState<FabricCredentialsForm>(EMPTY_CREDENTIALS)
-  const [savedSecretFlags, setSavedSecretFlags] = useState({
-    hasEntraClientSecret: false,
-    hasPbiClientSecret: false,
-  })
-  const [savingConfig, setSavingConfig] = useState(false)
-  const [configFeedback, setConfigFeedback] = useState<{
-    type: 'success' | 'error'
-    message: string
-  } | null>(null)
+  // Tenant defaults loaded from backend config/status for tool execution
+  const [defaultWorkspaceId, setDefaultWorkspaceId] = useState('')
+  const [defaultDatasetId, setDefaultDatasetId] = useState('')
 
   // Shared connection overrides (optional)
   const [workspaceId, setWorkspaceId] = useState('')
@@ -547,14 +508,6 @@ function FabricPage() {
 
   const statusRequestId = useRef(0)
 
-  const updateCredentialField = (
-    field: keyof FabricCredentialsForm,
-    value: string,
-  ) => {
-    setCredentials((prev) => ({ ...prev, [field]: value }))
-    setConfigFeedback(null)
-  }
-
   const sanitizeTokenInput = (raw: string): string => {
     const trimmed = raw.trim()
     return trimmed.toLowerCase().startsWith('bearer ')
@@ -562,14 +515,9 @@ function FabricPage() {
       : trimmed
   }
 
-  const hasEnteredCredentials = useMemo(() => {
-    return Object.values(credentials).some((val) => val.trim().length > 0)
-  }, [credentials])
-
   // Only send fields supported by FabricMcpRequestDto / CallFabricToolDto
   const buildMcpContext = useCallback(() => {
-    const trimmedWs =
-      workspaceId.trim() || credentials.pbiWorkspaceId.trim()
+    const trimmedWs = workspaceId.trim() || defaultWorkspaceId.trim()
     const cleanToken = sanitizeTokenInput(accessTokenOverride)
     const trimmedTmdl = tmdlVersion.trim()
 
@@ -578,7 +526,7 @@ function FabricPage() {
       ...(cleanToken ? { accessToken: cleanToken } : {}),
       ...(trimmedTmdl ? { tmdlVersion: trimmedTmdl } : {}),
     }
-  }, [workspaceId, credentials.pbiWorkspaceId, accessTokenOverride, tmdlVersion])
+  }, [workspaceId, defaultWorkspaceId, accessTokenOverride, tmdlVersion])
 
   const loadSavedConfig = useCallback(async () => {
     try {
@@ -588,20 +536,12 @@ function FabricPage() {
       if (!cfg || typeof cfg !== 'object') {
         return
       }
-      setCredentials((prev) => ({
-        entraClientId: cfg.entraClientId ?? prev.entraClientId,
-        entraClientSecret: prev.entraClientSecret,
-        entraTenantId: cfg.entraTenantId ?? prev.entraTenantId,
-        pbiTenantId: cfg.pbiTenantId ?? prev.pbiTenantId,
-        pbiClientId: cfg.pbiClientId ?? prev.pbiClientId,
-        pbiClientSecret: prev.pbiClientSecret,
-        pbiWorkspaceId: cfg.pbiWorkspaceId ?? prev.pbiWorkspaceId,
-        pbiDatasetId: cfg.pbiDatasetId ?? prev.pbiDatasetId,
-      }))
-      setSavedSecretFlags({
-        hasEntraClientSecret: Boolean(cfg.hasEntraClientSecret),
-        hasPbiClientSecret: Boolean(cfg.hasPbiClientSecret),
-      })
+      if (cfg.pbiWorkspaceId) {
+        setDefaultWorkspaceId(cfg.pbiWorkspaceId)
+      }
+      if (cfg.pbiDatasetId) {
+        setDefaultDatasetId(cfg.pbiDatasetId)
+      }
       if (cfg.queryTool) {
         setSelectedToolName((current) =>
           current === 'ExecuteQuery' ? cfg.queryTool! : current,
@@ -628,17 +568,11 @@ function FabricPage() {
 
       setStatus(data)
       if (data.pbiWorkspaceId) {
-        setCredentials((prev) => ({
-          ...prev,
-          pbiWorkspaceId: prev.pbiWorkspaceId || data.pbiWorkspaceId || '',
-        }))
+        setDefaultWorkspaceId((prev) => prev || data.pbiWorkspaceId || '')
       }
       const modelId = data.pbiDatasetId || data.semanticModelId
       if (modelId) {
-        setCredentials((prev) => ({
-          ...prev,
-          pbiDatasetId: prev.pbiDatasetId || modelId,
-        }))
+        setDefaultDatasetId((prev) => prev || modelId)
       }
     } catch (error) {
       if (currentRequest !== statusRequestId.current) {
@@ -657,66 +591,6 @@ function FabricPage() {
       }
     }
   }, [orgId])
-
-  const handleSaveCredentials = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (savingConfig) {
-      return
-    }
-
-    setSavingConfig(true)
-    setConfigFeedback(null)
-
-    try {
-      const payload = {
-        entraClientId: credentials.entraClientId.trim() || undefined,
-        ...(credentials.entraClientSecret.trim()
-          ? { entraClientSecret: credentials.entraClientSecret.trim() }
-          : {}),
-        entraTenantId: credentials.entraTenantId.trim() || undefined,
-        pbiTenantId: credentials.pbiTenantId.trim() || undefined,
-        pbiClientId: credentials.pbiClientId.trim() || undefined,
-        ...(credentials.pbiClientSecret.trim()
-          ? { pbiClientSecret: credentials.pbiClientSecret.trim() }
-          : {}),
-        pbiWorkspaceId: credentials.pbiWorkspaceId.trim() || undefined,
-        pbiDatasetId: credentials.pbiDatasetId.trim() || undefined,
-      }
-
-      await request<FabricConfigResponse>(
-        `/organizations/${encodeURIComponent(orgId)}/fabric/config`,
-        {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        },
-      )
-
-      if (credentials.entraClientSecret.trim()) {
-        setSavedSecretFlags((prev) => ({ ...prev, hasEntraClientSecret: true }))
-        setCredentials((prev) => ({ ...prev, entraClientSecret: '' }))
-      }
-      if (credentials.pbiClientSecret.trim()) {
-        setSavedSecretFlags((prev) => ({ ...prev, hasPbiClientSecret: true }))
-        setCredentials((prev) => ({ ...prev, pbiClientSecret: '' }))
-      }
-
-      setConfigFeedback({
-        type: 'success',
-        message: 'Entra ID and Power BI configuration saved.',
-      })
-      await loadStatus()
-    } catch (error) {
-      setConfigFeedback({
-        type: 'error',
-        message: formatApiError(
-          error,
-          'Unable to persist configuration to backend.',
-        ),
-      })
-    } finally {
-      setSavingConfig(false)
-    }
-  }
 
   const syncTools = useCallback(async () => {
     setToolsLoading(true)
@@ -762,7 +636,7 @@ function FabricPage() {
     }
   }, [orgId, buildMcpContext])
 
-  // Load connection status and saved credentials once per organization
+  // Load connection status and saved tenant defaults once per organization
   useEffect(() => {
     void loadStatus()
     void loadSavedConfig()
@@ -826,7 +700,7 @@ function FabricPage() {
       return
     }
 
-    const effectiveModelId = credentials.pbiDatasetId.trim()
+    const effectiveModelId = defaultDatasetId.trim()
     const mergedArgs: Record<string, unknown> = {
       ...(effectiveModelId &&
       !parsedArgs.value.semanticModelId &&
@@ -936,30 +810,33 @@ function FabricPage() {
   const hasAuthContextAvailable =
     Boolean(status?.hasDefaultToken) ||
     Boolean(sanitizeTokenInput(accessTokenOverride)) ||
-    hasEnteredCredentials
+    Boolean(defaultWorkspaceId.trim())
 
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
   return (
-    <main className="mx-auto max-w-6xl p-6">
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+    <main className="mx-auto max-w-6xl space-y-6 p-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">
             Microsoft Fabric Power BI MCP
           </h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Configure Microsoft Entra ID and Power BI credentials, inspect MCP
-            tools, execute Power BI queries or metadata tools, and send JSON-RPC
-            2.0 calls against your Fabric Power BI MCP endpoint.
+            Manage multi-tenant Microsoft Entra ID and Power BI settings, inspect
+            MCP tools, execute Power BI queries or metadata tools, and send
+            JSON-RPC 2.0 calls against your Fabric Power BI MCP endpoint.
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => void loadStatus()}
+            onClick={() => {
+              void loadStatus()
+              void loadSavedConfig()
+            }}
             disabled={statusLoading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
@@ -980,7 +857,7 @@ function FabricPage() {
       {/* Connection status summary */}
       <section
         aria-label="Fabric connection status"
-        className="mb-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+        className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         {statusLoading && !status && (
           <p className="text-sm text-neutral-500">
@@ -1025,9 +902,9 @@ function FabricPage() {
                         ? 'OAuth2 Service Principal'
                         : 'Static Token'
                     } · ${status.configSource ?? 'environment'})`
-                  : hasEnteredCredentials
-                    ? 'Ready (Form Credentials)'
-                    : 'Not configured (Enter credentials below)'}
+                  : hasAuthContextAvailable
+                    ? 'Ready (Tenant / Session Context)'
+                    : 'Not configured (Save tenant settings below)'}
               </dd>
             </div>
 
@@ -1044,210 +921,13 @@ function FabricPage() {
         )}
       </section>
 
-      {/* Microsoft Entra ID (Login) & Power BI Credentials */}
-      <section
-        aria-label="Microsoft Entra ID and Power BI configuration"
-        className="mb-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
-      >
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold">
-              Entra ID &amp; Power BI Credentials
-            </h2>
-            <p className="text-xs text-neutral-500">
-              Provide Entra ID login and Power BI service principal / workspace
-              / semantic model values.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setCredentials(EMPTY_CREDENTIALS)
-              setConfigFeedback(null)
-            }}
-            className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-          >
-            Clear fields
-          </button>
-        </div>
-
-        <form onSubmit={handleSaveCredentials} className="space-y-5">
-          <div>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Microsoft Entra ID (Login)
-            </h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  ENTRA_CLIENT_ID
-                </span>
-                <input
-                  value={credentials.entraClientId}
-                  onChange={(e) =>
-                    updateCredentialField('entraClientId', e.target.value)
-                  }
-                  maxLength={LIMITS.clientId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  ENTRA_CLIENT_SECRET
-                </span>
-                <input
-                  type="password"
-                  value={credentials.entraClientSecret}
-                  onChange={(e) =>
-                    updateCredentialField('entraClientSecret', e.target.value)
-                  }
-                  maxLength={LIMITS.clientSecret}
-                  autoComplete="off"
-                  placeholder={
-                    savedSecretFlags.hasEntraClientSecret
-                      ? 'Saved (enter new value to replace)'
-                      : 'Enter Entra client secret'
-                  }
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  ENTRA_TENANT_ID
-                </span>
-                <input
-                  value={credentials.entraTenantId}
-                  onChange={(e) =>
-                    updateCredentialField('entraTenantId', e.target.value)
-                  }
-                  maxLength={LIMITS.tenantId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-            </div>
-          </div>
-
-          <div>
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Power BI
-            </h3>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  PBI_TENANT_ID
-                </span>
-                <input
-                  value={credentials.pbiTenantId}
-                  onChange={(e) =>
-                    updateCredentialField('pbiTenantId', e.target.value)
-                  }
-                  maxLength={LIMITS.tenantId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  PBI_CLIENT_ID
-                </span>
-                <input
-                  value={credentials.pbiClientId}
-                  onChange={(e) =>
-                    updateCredentialField('pbiClientId', e.target.value)
-                  }
-                  maxLength={LIMITS.clientId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  PBI_CLIENT_SECRET
-                </span>
-                <input
-                  type="password"
-                  value={credentials.pbiClientSecret}
-                  onChange={(e) =>
-                    updateCredentialField('pbiClientSecret', e.target.value)
-                  }
-                  maxLength={LIMITS.clientSecret}
-                  autoComplete="off"
-                  placeholder={
-                    savedSecretFlags.hasPbiClientSecret
-                      ? 'Saved (enter new value to replace)'
-                      : 'Enter Power BI client secret'
-                  }
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  PBI_WORKSPACE_ID
-                </span>
-                <input
-                  value={credentials.pbiWorkspaceId}
-                  onChange={(e) =>
-                    updateCredentialField('pbiWorkspaceId', e.target.value)
-                  }
-                  maxLength={LIMITS.workspaceId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-
-              <label className="block text-sm">
-                <span className="mb-1 block font-mono text-xs font-medium">
-                  PBI_DATASET_ID
-                </span>
-                <input
-                  value={credentials.pbiDatasetId}
-                  onChange={(e) =>
-                    updateCredentialField('pbiDatasetId', e.target.value)
-                  }
-                  maxLength={LIMITS.datasetId}
-                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-                  className={`${fieldClass} font-mono`}
-                />
-              </label>
-            </div>
-          </div>
-
-          {configFeedback && (
-            <p
-              role={configFeedback.type === 'error' ? 'alert' : 'status'}
-              className={`text-sm ${
-                configFeedback.type === 'error'
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              {configFeedback.message}
-            </p>
-          )}
-
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={savingConfig}
-              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
-            >
-              {savingConfig ? 'Saving...' : 'Save Credentials'}
-            </button>
-          </div>
-        </form>
-      </section>
+      {/* Multi-tenant configuration panel */}
+      <FabricSettingsPanel orgId={orgId} />
 
       {/* Optional workspace, TMDL version & bearer token override controls */}
       <section
         aria-label="Fabric session overrides"
-        className="mb-6 grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-3 dark:border-neutral-800"
+        className="grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-3 dark:border-neutral-800"
       >
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
@@ -1258,7 +938,7 @@ function FabricPage() {
             onChange={(event) => setWorkspaceId(event.target.value)}
             maxLength={LIMITS.workspaceId}
             placeholder={
-              credentials.pbiWorkspaceId ||
+              defaultWorkspaceId ||
               status?.pbiWorkspaceId ||
               'e.g. 00000000-0000-0000-0000-000000000000'
             }
@@ -1295,132 +975,191 @@ function FabricPage() {
       </section>
 
       {/* Mode tabs */}
-      <div
-        role="tablist"
-        aria-label="Fabric MCP modes"
-        className="mb-4 flex gap-2"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'tools'}
-          onClick={() => setActiveTab('tools')}
-          className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            activeTab === 'tools'
-              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-              : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
-          }`}
+      <div className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="Fabric MCP modes"
+          className="flex gap-2"
         >
-          MCP Tools &amp; Execution
-        </button>
-
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === 'rpc'}
-          onClick={() => setActiveTab('rpc')}
-          className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-            activeTab === 'rpc'
-              ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-              : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
-          }`}
-        >
-          Raw JSON-RPC 2.0
-        </button>
-      </div>
-
-      {activeTab === 'tools' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Available tools list */}
-          <section
-            aria-label="Available MCP tools"
-            className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tools'}
+            onClick={() => setActiveTab('tools')}
+            className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              activeTab === 'tools'
+                ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+            }`}
           >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="text-base font-semibold">
-                Available Tools ({filteredTools.length})
-              </h2>
-            </div>
+            MCP Tools &amp; Execution
+          </button>
 
-            <input
-              type="search"
-              value={toolFilter}
-              onChange={(event) => setToolFilter(event.target.value)}
-              placeholder="Filter tools by name or description..."
-              aria-label="Filter MCP tools"
-              className={`mb-3 ${fieldClass}`}
-            />
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'rpc'}
+            onClick={() => setActiveTab('rpc')}
+            className={`rounded-md px-4 py-2 text-sm font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              activeTab === 'rpc'
+                ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+            }`}
+          >
+            Raw JSON-RPC 2.0
+          </button>
+        </div>
 
-            {toolsLoading && (
-              <p className="py-6 text-center text-sm text-neutral-500">
-                Fetching tools from Fabric MCP...
-              </p>
-            )}
-
-            {!toolsLoading && toolsError && (
-              <div
-                role="alert"
-                className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-              >
-                {toolsError}
+        {activeTab === 'tools' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Available tools list */}
+            <section
+              aria-label="Available MCP tools"
+              className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">
+                  Available Tools ({filteredTools.length})
+                </h2>
               </div>
-            )}
 
-            {!toolsLoading && !toolsError && filteredTools.length === 0 && (
-              <p className="py-6 text-center text-sm text-neutral-500">
-                {hasAuthContextAvailable
-                  ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
-                  : 'Enter Entra ID / Power BI credentials or a bearer token above and click "Sync MCP tools".'}
-              </p>
-            )}
+              <input
+                type="search"
+                value={toolFilter}
+                onChange={(event) => setToolFilter(event.target.value)}
+                placeholder="Filter tools by name or description..."
+                aria-label="Filter MCP tools"
+                className={`mb-3 ${fieldClass}`}
+              />
 
-            {!toolsLoading && !toolsError && filteredTools.length > 0 && (
-              <ul className="max-h-96 divide-y divide-neutral-200 overflow-y-auto rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-                {filteredTools.map((tool) => {
-                  const isSelected = selectedToolName === tool.name
-                  return (
-                    <li key={tool.name} className="p-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedToolName(tool.name)
-                          setToolActionError(null)
-                        }}
-                        className={`w-full text-left ${
-                          isSelected
-                            ? 'font-semibold text-blue-600 dark:text-blue-400'
-                            : ''
-                        }`}
-                      >
-                        <div className="font-mono text-sm">{tool.name}</div>
-                        {tool.description && (
-                          <p className="mt-1 text-xs font-normal text-neutral-600 dark:text-neutral-400">
-                            {tool.description}
-                          </p>
-                        )}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
+              {toolsLoading && (
+                <p className="py-6 text-center text-sm text-neutral-500">
+                  Fetching tools from Fabric MCP...
+                </p>
+              )}
 
-          {/* Tool execution form */}
+              {!toolsLoading && toolsError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+                >
+                  {toolsError}
+                </div>
+              )}
+
+              {!toolsLoading && !toolsError && filteredTools.length === 0 && (
+                <p className="py-6 text-center text-sm text-neutral-500">
+                  {hasAuthContextAvailable
+                    ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
+                    : 'Save tenant Power BI settings above or enter a bearer token and click "Sync MCP tools".'}
+                </p>
+              )}
+
+              {!toolsLoading && !toolsError && filteredTools.length > 0 && (
+                <ul className="max-h-96 divide-y divide-neutral-200 overflow-y-auto rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+                  {filteredTools.map((tool) => {
+                    const isSelected = selectedToolName === tool.name
+                    return (
+                      <li key={tool.name} className="p-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedToolName(tool.name)
+                            setToolActionError(null)
+                          }}
+                          className={`w-full text-left ${
+                            isSelected
+                              ? 'font-semibold text-blue-600 dark:text-blue-400'
+                              : ''
+                          }`}
+                        >
+                          <div className="font-mono text-sm">{tool.name}</div>
+                          {tool.description && (
+                            <p className="mt-1 text-xs font-normal text-neutral-600 dark:text-neutral-400">
+                              {tool.description}
+                            </p>
+                          )}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </section>
+
+            {/* Tool execution form */}
+            <section
+              aria-label="Execute MCP tool"
+              className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+            >
+              <h2 className="mb-4 text-base font-semibold">Execute Tool</h2>
+
+              <form onSubmit={handleCallTool} className="space-y-4">
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">Tool Name</span>
+                  <input
+                    value={selectedToolName}
+                    onChange={(event) => setSelectedToolName(event.target.value)}
+                    maxLength={LIMITS.toolName}
+                    placeholder="e.g. ExecuteQuery or GetSemanticModelSchema"
+                    required
+                    className={`${fieldClass} font-mono`}
+                  />
+                </label>
+
+                <label className="block text-sm">
+                  <span className="mb-1 block font-medium">
+                    Arguments (JSON object)
+                  </span>
+                  <textarea
+                    value={toolArgumentsText}
+                    onChange={(event) => setToolArgumentsText(event.target.value)}
+                    rows={8}
+                    required
+                    className={`${fieldClass} font-mono`}
+                  />
+                </label>
+
+                {toolActionError && (
+                  <p
+                    role="alert"
+                    className="text-sm text-red-600 dark:text-red-400"
+                  >
+                    {toolActionError}
+                  </p>
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={executingTool || !hasAuthContextAvailable}
+                    className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {executingTool ? 'Executing...' : 'Run tool'}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
+        )}
+
+        {activeTab === 'rpc' && (
           <section
-            aria-label="Execute MCP tool"
+            aria-label="Raw JSON-RPC request"
             className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
           >
-            <h2 className="mb-4 text-base font-semibold">Execute Tool</h2>
+            <h2 className="mb-4 text-base font-semibold">
+              JSON-RPC 2.0 Request
+            </h2>
 
-            <form onSubmit={handleCallTool} className="space-y-4">
+            <form onSubmit={handleSendRpc} className="space-y-4">
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Tool Name</span>
+                <span className="mb-1 block font-medium">Method</span>
                 <input
-                  value={selectedToolName}
-                  onChange={(event) => setSelectedToolName(event.target.value)}
-                  maxLength={LIMITS.toolName}
-                  placeholder="e.g. ExecuteQuery or GetSemanticModelSchema"
+                  value={rpcMethod}
+                  onChange={(event) => setRpcMethod(event.target.value)}
+                  maxLength={LIMITS.method}
+                  placeholder="e.g. initialize, tools/list, tools/call"
                   required
                   className={`${fieldClass} font-mono`}
                 />
@@ -1428,100 +1167,43 @@ function FabricPage() {
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
-                  Arguments (JSON object)
+                  Params (JSON object)
                 </span>
                 <textarea
-                  value={toolArgumentsText}
-                  onChange={(event) => setToolArgumentsText(event.target.value)}
+                  value={rpcParamsText}
+                  onChange={(event) => setRpcParamsText(event.target.value)}
                   rows={8}
-                  required
                   className={`${fieldClass} font-mono`}
                 />
               </label>
 
-              {toolActionError && (
+              {rpcActionError && (
                 <p
                   role="alert"
                   className="text-sm text-red-600 dark:text-red-400"
                 >
-                  {toolActionError}
+                  {rpcActionError}
                 </p>
               )}
 
               <div className="flex justify-end">
                 <button
                   type="submit"
-                  disabled={executingTool || !hasAuthContextAvailable}
+                  disabled={sendingRpc || !hasAuthContextAvailable}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {executingTool ? 'Executing...' : 'Run tool'}
+                  {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
                 </button>
               </div>
             </form>
           </section>
-        </div>
-      )}
-
-      {activeTab === 'rpc' && (
-        <section
-          aria-label="Raw JSON-RPC request"
-          className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
-        >
-          <h2 className="mb-4 text-base font-semibold">
-            JSON-RPC 2.0 Request
-          </h2>
-
-          <form onSubmit={handleSendRpc} className="space-y-4">
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Method</span>
-              <input
-                value={rpcMethod}
-                onChange={(event) => setRpcMethod(event.target.value)}
-                maxLength={LIMITS.method}
-                placeholder="e.g. initialize, tools/list, tools/call"
-                required
-                className={`${fieldClass} font-mono`}
-              />
-            </label>
-
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">
-                Params (JSON object)
-              </span>
-              <textarea
-                value={rpcParamsText}
-                onChange={(event) => setRpcParamsText(event.target.value)}
-                rows={8}
-                className={`${fieldClass} font-mono`}
-              />
-            </label>
-
-            {rpcActionError && (
-              <p
-                role="alert"
-                className="text-sm text-red-600 dark:text-red-400"
-              >
-                {rpcActionError}
-              </p>
-            )}
-
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={sendingRpc || !hasAuthContextAvailable}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
-              </button>
-            </div>
-          </form>
-        </section>
-      )}
+        )}
+      </div>
 
       {/* Last JSON-RPC response viewer */}
       <section
         aria-label="MCP response output"
-        className="mt-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+        className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         <div className="mb-2 flex items-center justify-between gap-2">
           <h2 className="text-base font-semibold">Latest MCP Response</h2>

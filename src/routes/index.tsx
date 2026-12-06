@@ -148,7 +148,7 @@ function AuthPage() {
             </TabsList>
 
             <TabsContent value="login">
-              <h2 className="text-2xl font-semibold">Welcome back</h2>
+              <h2 className="text-2xl font-semibold">Welcome</h2>
               <p className="mb-6 text-sm text-muted-foreground">
                 Sign in to your organization.
               </p>

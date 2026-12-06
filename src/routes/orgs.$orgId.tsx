@@ -42,6 +42,7 @@ function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) 
     { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
     { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
     { to: "/orgs/$orgId/okta" as const, label: "Okta", icon: BoxesLinked },
+    { to: "/orgs/$orgId/vpn" as const, label: "Vpn", icon: BoxesLinked },
     { to: "/orgs/$orgId/chat" as const, label: "Chat", icon: MessageSquare },
     { to: "/orgs/$orgId/dashboard" as const, label: "Dashboard", icon: SquareKanbanPlus },
     { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },

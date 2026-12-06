@@ -5,7 +5,7 @@ import { CheckCircle2, Loader2, RefreshCw, Save, Shield } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, type FabricConfigPayload } from "@/lib/api";
+import { api, qk, type FabricConfigInput } from "@/lib/api";
 
 interface FabricSettingsPanelProps {
   orgId: string;
@@ -48,15 +48,15 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
 
   const configQuery = useQuery({
-    queryKey: ["fabric-config", orgId],
-    queryFn: () => api.getFabricConfig(orgId),
+    queryKey: qk.fabricConfig(orgId),
+    queryFn: () => api.fabricConfig(orgId),
     enabled: Boolean(orgId),
     staleTime: 10_000,
   });
 
   const statusQuery = useQuery({
-    queryKey: ["fabric-status", orgId],
-    queryFn: () => api.getFabricStatus(orgId, true),
+    queryKey: qk.fabricStatus(orgId, true),
+    queryFn: () => api.fabricStatus(orgId, true),
     enabled: Boolean(orgId),
     staleTime: 10_000,
   });
@@ -81,7 +81,7 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
   }, [configQuery.data]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: FabricConfigPayload) =>
+    mutationFn: (payload: FabricConfigInput) =>
       api.updateFabricConfig(orgId, payload),
     onSuccess: async () => {
       toast.success("Power BI & Fabric tenant configuration saved to database.");
@@ -91,8 +91,8 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
         entraClientSecret: "",
       }));
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["fabric-config", orgId] }),
-        queryClient.invalidateQueries({ queryKey: ["fabric-status", orgId] }),
+        queryClient.invalidateQueries({ queryKey: qk.fabricConfig(orgId) }),
+        queryClient.invalidateQueries({ queryKey: ["org", orgId, "fabric", "status"] }),
       ]);
     },
     onError: (err) => toast.error(errMessage(err)),
@@ -101,7 +101,7 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    const payload: FabricConfigPayload = {
+    const payload: FabricConfigInput = {
       pbiTenantId: form.pbiTenantId.trim(),
       pbiClientId: form.pbiClientId.trim(),
       pbiWorkspaceId: form.pbiWorkspaceId.trim(),
@@ -174,7 +174,7 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
       {statusQuery.data && (
         <div className="grid gap-3 rounded-lg border bg-muted/30 p-4 text-xs sm:grid-cols-3">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
             <div>
               <p className="text-muted-foreground">Active Source</p>
               <p className="font-mono font-medium">{statusQuery.data.configSource}</p>
@@ -182,7 +182,7 @@ export function FabricSettingsPanel({ orgId }: FabricSettingsPanelProps) {
           </div>
           <div>
             <p className="text-muted-foreground">Workspace / Dataset</p>
-            <p className="font-mono font-medium truncate">
+            <p className="truncate font-mono font-medium">
               {statusQuery.data.pbiWorkspaceId || "—"} / {statusQuery.data.pbiDatasetId || "—"}
             </p>
           </div>

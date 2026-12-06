@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentProps, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
+  ArrowLeft,
   CheckCircle2,
   Loader2,
   Server,
@@ -18,6 +19,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Logo } from "@/components/app/bits";
 import { api, qk, session } from "@/lib/api";
+
+type AuthView = "auth" | "forgot" | "reset";
 
 export const Route = createFileRoute("/")({
   // Session lives in localStorage, so this screen renders in the browser only.
@@ -45,11 +48,22 @@ function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+function getResetTokenFromUrl(): string {
+  if (typeof window === "undefined") return "";
+  const params = new URLSearchParams(window.location.search);
+  return params.get("resetToken")?.trim() ?? "";
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [apiUrl, setApiUrl] = useState(session.getApiUrl());
   const [health, setHealth] = useState<"idle" | "checking" | "ok" | "down">("idle");
+  const [resetToken, setResetToken] = useState<string>(() => getResetTokenFromUrl());
+  const [view, setView] = useState<AuthView>(() =>
+    getResetTokenFromUrl() ? "reset" : "auth",
+  );
+  const [forgotSubmitted, setForgotSubmitted] = useState(false);
 
   const goToOrg = async (orgId?: string) => {
     const me = await qc.fetchQuery({ queryKey: qk.me, queryFn: api.me });
@@ -62,9 +76,10 @@ function AuthPage() {
   };
 
   useEffect(() => {
+    if (resetToken) return;
     if (session.getToken()) goToOrg().catch(() => session.clear());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [resetToken]);
 
   const check = async () => {
     session.setApiUrl(apiUrl);
@@ -91,6 +106,30 @@ function AuthPage() {
     onError: (e) => toast.error(errMessage(e)),
   });
 
+  const forgotPassword = useMutation({
+    mutationFn: api.forgotPassword,
+    onSuccess: (r) => {
+      setForgotSubmitted(true);
+      toast.success(r.message);
+    },
+    onError: (e) => toast.error(errMessage(e)),
+  });
+
+  const resetPassword = useMutation({
+    mutationFn: api.resetPassword,
+    onSuccess: (r) => {
+      toast.success(r.message);
+      setResetToken("");
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("resetToken");
+        window.history.replaceState({}, "", url.toString());
+      }
+      setView("auth");
+    },
+    onError: (e) => toast.error(errMessage(e)),
+  });
+
   const onLogin = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     session.setApiUrl(apiUrl);
@@ -110,6 +149,33 @@ function AuthPage() {
       email: String(f.get("email")),
       password: String(f.get("password")),
       organizationName: String(f.get("organizationName")),
+    });
+  };
+
+  const onForgotPassword = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    session.setApiUrl(apiUrl);
+    const f = new FormData(e.currentTarget);
+    forgotPassword.mutate({
+      email: String(f.get("email")),
+    });
+  };
+
+  const onResetPassword = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    session.setApiUrl(apiUrl);
+    const f = new FormData(e.currentTarget);
+    const nextPassword = String(f.get("newPassword"));
+    const confirmPassword = String(f.get("confirmPassword"));
+
+    if (nextPassword !== confirmPassword) {
+      toast.error("Passwords do not match.");
+      return;
+    }
+
+    resetPassword.mutate({
+      token: resetToken,
+      newPassword: nextPassword,
     });
   };
 
@@ -141,93 +207,182 @@ function AuthPage() {
       <main className="flex items-center justify-center p-6 sm:p-12">
         <div className="w-full max-w-md">
           <Logo className="mb-10 lg:hidden" />
-          <Tabs defaultValue="login">
-            <TabsList className="mb-6 grid w-full grid-cols-2">
-              <TabsTrigger value="login">Sign in</TabsTrigger>
-              <TabsTrigger value="register">Create workspace</TabsTrigger>
-            </TabsList>
 
-            <TabsContent value="login">
-              <h2 className="text-2xl font-semibold">Welcome</h2>
-              <p className="mb-6 text-sm text-muted-foreground">
-                Sign in to your organization.
-              </p>
-              <form onSubmit={onLogin} className="space-y-4">
-                <Field id="email" label="Email" type="email" autoComplete="email" />
-                <Field id="password" label="Password" type="password" autoComplete="current-password" />
-                <Button type="submit" className="w-full" disabled={login.isPending}>
-                  {login.isPending && <Loader2 className="animate-spin" />}
-                  Sign in
-                </Button>
-              </form>
-            </TabsContent>
+          {view === "auth" && (
+            <Tabs defaultValue="login">
+              <TabsList className="mb-6 grid w-full grid-cols-2">
+                <TabsTrigger value="login">Sign in</TabsTrigger>
+                <TabsTrigger value="register">Create workspace</TabsTrigger>
+              </TabsList>
 
-            <TabsContent value="register">
-              <h2 className="text-2xl font-semibold">Start a workspace</h2>
-              <p className="mb-6 text-sm text-muted-foreground">
-                You'll be the owner of a new organization.
-              </p>
-              <form onSubmit={onRegister} className="space-y-4">
-                <Field id="name" label="Your name" minLength={2} autoComplete="name" />
-                <Field id="organizationName" label="Organization" minLength={2} />
-                <Field id="r-email" name="email" label="Email" type="email" autoComplete="email" />
+              <TabsContent value="login">
+                <h2 className="text-2xl font-semibold">Welcome</h2>
+                <p className="mb-6 text-sm text-muted-foreground">
+                  Sign in to your organization.
+                </p>
+                <form onSubmit={onLogin} className="space-y-4">
+                  <Field id="email" label="Email" type="email" autoComplete="email" />
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="password">Password</Label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForgotSubmitted(false);
+                          setView("forgot");
+                        }}
+                        className="text-xs font-medium text-primary hover:underline"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <Input
+                      id="password"
+                      name="password"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                    />
+                  </div>
+                  <Button type="submit" className="w-full" disabled={login.isPending}>
+                    {login.isPending && <Loader2 className="animate-spin" />}
+                    Sign in
+                  </Button>
+                </form>
+              </TabsContent>
+
+              <TabsContent value="register">
+                <h2 className="text-2xl font-semibold">Start a workspace</h2>
+                <p className="mb-6 text-sm text-muted-foreground">
+                  You'll be the owner of a new organization.
+                </p>
+                <form onSubmit={onRegister} className="space-y-4">
+                  <Field id="name" label="Your name" minLength={2} autoComplete="name" />
+                  <Field id="organizationName" label="Organization" minLength={2} />
+                  <Field id="r-email" name="email" label="Email" type="email" autoComplete="email" />
+                  <Field
+                    id="r-password"
+                    name="password"
+                    label="Password"
+                    type="password"
+                    minLength={10}
+                    autoComplete="new-password"
+                    hint="At least 10 characters"
+                  />
+                  <Button type="submit" className="w-full" disabled={register.isPending}>
+                    {register.isPending && <Loader2 className="animate-spin" />}
+                    Create workspace
+                  </Button>
+                </form>
+              </TabsContent>
+            </Tabs>
+          )}
+
+          {view === "forgot" && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-semibold">Forgot password</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Enter your account email and we will send a password reset link.
+                </p>
+              </div>
+
+              {forgotSubmitted ? (
+                <div className="space-y-4 rounded-lg border bg-card p-4 text-sm">
+                  <p className="text-foreground">
+                    If an account exists for that email address, a password reset link has been sent.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    onClick={() => {
+                      setForgotSubmitted(false);
+                      setView("auth");
+                    }}
+                  >
+                    <ArrowLeft className="mr-2 size-4" />
+                    Back to sign in
+                  </Button>
+                </div>
+              ) : (
+                <form onSubmit={onForgotPassword} className="space-y-4">
+                  <Field
+                    id="forgot-email"
+                    name="email"
+                    label="Email"
+                    type="email"
+                    autoComplete="email"
+                  />
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={forgotPassword.isPending}
+                  >
+                    {forgotPassword.isPending && <Loader2 className="animate-spin" />}
+                    Send reset link
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="w-full"
+                    onClick={() => setView("auth")}
+                  >
+                    <ArrowLeft className="mr-2 size-4" />
+                    Back to sign in
+                  </Button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {view === "reset" && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-semibold">Reset password</h2>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Choose a new password for your account.
+                </p>
+              </div>
+
+              <form onSubmit={onResetPassword} className="space-y-4">
                 <Field
-                  id="r-password"
-                  name="password"
-                  label="Password"
+                  id="new-password"
+                  name="newPassword"
+                  label="New password"
                   type="password"
                   minLength={10}
                   autoComplete="new-password"
                   hint="At least 10 characters"
                 />
-                <Button type="submit" className="w-full" disabled={register.isPending}>
-                  {register.isPending && <Loader2 className="animate-spin" />}
-                  Create workspace
+                <Field
+                  id="confirm-password"
+                  name="confirmPassword"
+                  label="Confirm new password"
+                  type="password"
+                  minLength={10}
+                  autoComplete="new-password"
+                />
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={resetPassword.isPending}
+                >
+                  {resetPassword.isPending && <Loader2 className="animate-spin" />}
+                  Update password
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full"
+                  onClick={() => setView("auth")}
+                >
+                  <ArrowLeft className="mr-2 size-4" />
+                  Back to sign in
                 </Button>
               </form>
-            </TabsContent>
-          </Tabs>
-
-          {/* <div className="mt-10 rounded-lg border bg-card p-4">
-            <Label htmlFor="api-url" className="text-xs uppercase tracking-wider text-muted-foreground">
-              API server
-            </Label>
-            <div className="mt-2 flex gap-2">
-              <Input
-                id="api-url"
-                value={apiUrl}
-                onChange={(e) => {
-                  setApiUrl(e.target.value);
-                  setHealth("idle");
-                }}
-                className="font-mono text-xs"
-              />
-              <Button type="button" variant="outline" onClick={check}>
-                Test
-              </Button>
             </div>
-            <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-              {health === "checking" && (
-                <>
-                  <Loader2 className="size-3 animate-spin" />
-                  Checking…
-                </>
-              )}
-              {health === "ok" && (
-                <>
-                  <CheckCircle2 className="size-3 text-emerald-500" />
-                  Connected, database is up
-                </>
-              )}
-              {health === "down" && (
-                <>
-                  <XCircle className="size-3 text-destructive" />
-                  Unreachable — check the address and CORS_ORIGINS
-                </>
-              )}
-              {health === "idle" && "The address where the governance API runs."}
-            </p>
-          </div> */}
+          )}
         </div>
       </main>
     </div>

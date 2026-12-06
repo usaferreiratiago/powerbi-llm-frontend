@@ -5,12 +5,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowLeft,
-  CheckCircle2,
   Loader2,
   Server,
   ShieldCheck,
   Sparkles,
-  XCircle,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -22,15 +20,34 @@ import { api, qk, session } from "@/lib/api";
 
 type AuthView = "auth" | "forgot" | "reset";
 
+interface AuthMessageResponse {
+  message: string;
+}
+
+interface ForgotPasswordPayload {
+  email: string;
+}
+
+interface ResetPasswordPayload {
+  token: string;
+  newPassword: string;
+}
+
 export const Route = createFileRoute("/")({
   // Session lives in localStorage, so this screen renders in the browser only.
   ssr: false,
   head: () => ({
     meta: [
       { title: "Sign in — Ledger" },
-      { name: "description", content: "Sign in to govern your Power BI semantic models, measures and glossary." },
+      {
+        name: "description",
+        content: "Sign in to govern your Power BI semantic models, measures and glossary.",
+      },
       { property: "og:title", content: "Sign in — Ledger" },
-      { property: "og:description", content: "Semantic governance and LLM-ready context for Power BI." },
+      {
+        property: "og:description",
+        content: "Semantic governance and LLM-ready context for Power BI.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -54,11 +71,49 @@ function getResetTokenFromUrl(): string {
   return params.get("resetToken")?.trim() ?? "";
 }
 
+async function postAuthJson<TPayload extends object>(
+  path: string,
+  payload: TPayload,
+): Promise<AuthMessageResponse> {
+  const baseUrl = session.getApiUrl().replace(/\/+$/, "");
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = (await response.json().catch(() => null)) as
+    | { message?: string | string[] }
+    | null;
+
+  if (!response.ok) {
+    const detail = Array.isArray(data?.message)
+      ? data.message.join(", ")
+      : data?.message;
+    throw new Error(detail || `Request failed with status ${response.status}`);
+  }
+
+  return {
+    message:
+      typeof data?.message === "string"
+        ? data.message
+        : "Request completed successfully.",
+  };
+}
+
+function requestForgotPassword(payload: ForgotPasswordPayload): Promise<AuthMessageResponse> {
+  return postAuthJson("/api/v1/auth/forgot-password", payload);
+}
+
+function requestResetPassword(payload: ResetPasswordPayload): Promise<AuthMessageResponse> {
+  return postAuthJson("/api/v1/auth/reset-password", payload);
+}
+
 function AuthPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [apiUrl, setApiUrl] = useState(session.getApiUrl());
-  const [health, setHealth] = useState<"idle" | "checking" | "ok" | "down">("idle");
   const [resetToken, setResetToken] = useState<string>(() => getResetTokenFromUrl());
   const [view, setView] = useState<AuthView>(() =>
     getResetTokenFromUrl() ? "reset" : "auth",
@@ -81,12 +136,6 @@ function AuthPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resetToken]);
 
-  const check = async () => {
-    session.setApiUrl(apiUrl);
-    setHealth("checking");
-    setHealth((await api.health().catch(() => false)) ? "ok" : "down");
-  };
-
   const login = useMutation({
     mutationFn: api.login,
     onSuccess: async (r) => {
@@ -107,18 +156,18 @@ function AuthPage() {
   });
 
   const forgotPassword = useMutation({
-    mutationFn: api.forgotPassword,
-    onSuccess: (r) => {
+    mutationFn: requestForgotPassword,
+    onSuccess: (res) => {
       setForgotSubmitted(true);
-      toast.success(r.message);
+      toast.success(res.message);
     },
     onError: (e) => toast.error(errMessage(e)),
   });
 
   const resetPassword = useMutation({
-    mutationFn: api.resetPassword,
-    onSuccess: (r) => {
-      toast.success(r.message);
+    mutationFn: requestResetPassword,
+    onSuccess: (res) => {
+      toast.success(res.message);
       setResetToken("");
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
@@ -132,7 +181,6 @@ function AuthPage() {
 
   const onLogin = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    session.setApiUrl(apiUrl);
     const f = new FormData(e.currentTarget);
     login.mutate({
       email: String(f.get("email")),
@@ -142,7 +190,6 @@ function AuthPage() {
 
   const onRegister = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    session.setApiUrl(apiUrl);
     const f = new FormData(e.currentTarget);
     register.mutate({
       name: String(f.get("name")),
@@ -154,7 +201,6 @@ function AuthPage() {
 
   const onForgotPassword = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    session.setApiUrl(apiUrl);
     const f = new FormData(e.currentTarget);
     forgotPassword.mutate({
       email: String(f.get("email")),
@@ -163,7 +209,6 @@ function AuthPage() {
 
   const onResetPassword = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    session.setApiUrl(apiUrl);
     const f = new FormData(e.currentTarget);
     const nextPassword = String(f.get("newPassword"));
     const confirmPassword = String(f.get("confirmPassword"));
@@ -191,7 +236,7 @@ function AuthPage() {
             One trusted definition for every number your AI quotes.
           </h1>
           <p className="mt-6 text-lg text-sidebar-foreground/70">
-            Curate Power BI measures, approve them, and hand your LLM only what's been signed off.
+            Curate Power BI measures, approve them, and hand your LLM only what&apos;s been signed off.
           </p>
           <ul className="mt-10 space-y-4 text-sm">
             {FEATURES.map(([Icon, text]) => (
@@ -254,7 +299,7 @@ function AuthPage() {
               <TabsContent value="register">
                 <h2 className="text-2xl font-semibold">Start a workspace</h2>
                 <p className="mb-6 text-sm text-muted-foreground">
-                  You'll be the owner of a new organization.
+                  You&apos;ll be the owner of a new organization.
                 </p>
                 <form onSubmit={onRegister} className="space-y-4">
                   <Field id="name" label="Your name" minLength={2} autoComplete="name" />

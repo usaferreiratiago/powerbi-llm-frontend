@@ -22,8 +22,8 @@ import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glos
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
-import { Route as OrgsOrgIdVpnRouteImport } from './routes/orgs.$orgId.vpn'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
+import { Route as OrgsOrgIdVpnRouteImport } from './routes/orgs.$orgId.vpn'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -92,14 +92,14 @@ const OrgsOrgIdOktaRoute = OrgsOrgIdOktaRouteImport.update({
   path: '/okta',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdVpnRoute = OrgsOrgIdVpnRouteImport.update({
-  id: '/vpn',
-  path: '/vpn',
-  getParentRoute: () => OrgsOrgIdRoute,
-} as any)
 const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   id: '/tmdl',
   path: '/tmdl',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
+const OrgsOrgIdVpnRoute = OrgsOrgIdVpnRouteImport.update({
+  id: '/vpn',
+  path: '/vpn',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
@@ -126,8 +126,8 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
-  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -144,8 +144,8 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
-  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -164,8 +164,8 @@ export interface FileRoutesById {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
-  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -185,8 +185,8 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
-    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -203,8 +203,8 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
-    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -222,8 +222,8 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
-    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -327,18 +327,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdOktaRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/vpn': {
-      id: '/orgs/$orgId/vpn'
-      path: '/vpn'
-      fullPath: '/orgs/$orgId/vpn'
-      preLoaderRoute: typeof OrgsOrgIdVpnRouteImport
-      parentRoute: typeof OrgsOrgIdRoute
-    }
     '/orgs/$orgId/tmdl': {
       id: '/orgs/$orgId/tmdl'
       path: '/tmdl'
       fullPath: '/orgs/$orgId/tmdl'
       preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/vpn': {
+      id: '/orgs/$orgId/vpn'
+      path: '/vpn'
+      fullPath: '/orgs/$orgId/vpn'
+      preLoaderRoute: typeof OrgsOrgIdVpnRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/models/': {
@@ -370,6 +370,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
   OrgsOrgIdTmdlRoute: typeof OrgsOrgIdTmdlRoute
+  OrgsOrgIdVpnRoute: typeof OrgsOrgIdVpnRoute
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
   OrgsOrgIdModelsModelIdRoute: typeof OrgsOrgIdModelsModelIdRoute
   OrgsOrgIdModelsIndexRoute: typeof OrgsOrgIdModelsIndexRoute
@@ -387,6 +388,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
   OrgsOrgIdTmdlRoute: OrgsOrgIdTmdlRoute,
+  OrgsOrgIdVpnRoute: OrgsOrgIdVpnRoute,
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,
   OrgsOrgIdModelsModelIdRoute: OrgsOrgIdModelsModelIdRoute,
   OrgsOrgIdModelsIndexRoute: OrgsOrgIdModelsIndexRoute,

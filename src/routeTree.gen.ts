@@ -22,6 +22,7 @@ import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glos
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
+import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -90,6 +91,11 @@ const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   path: '/tmdl',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdOktaRoute = OrgsOrgIdOktaRouteImport.update({
+  id: '/okta',
+  path: '/okta',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
   id: '/models/',
   path: '/models/',
@@ -114,6 +120,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/okta'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -183,6 +193,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/okta'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -200,6 +211,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/okta'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -301,6 +313,13 @@ declare module '@tanstack/react-router' {
       path: '/tmdl'
       fullPath: '/orgs/$orgId/tmdl'
       preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/okta': {
+      id: '/orgs/$orgId/okta'
+      path: '/okta'
+      fullPath: '/orgs/$orgId/okta'
+      preLoaderRoute: typeof OrgsOrgIdOktaRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/models/': {

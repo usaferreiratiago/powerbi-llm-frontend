@@ -15,17 +15,17 @@ The React Compiler is not enabled on this template because of its impact on dev 
 
 If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
 
-# Welcome to your Lovable project
+# Welcome to your  project
 
-This project was built with [Lovable](https://lovable.dev).
+This project was built with [](https://.dev).
 
-## Build with Lovable
+## Build with
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Open your project in the [editor](https://.dev) and keep building.
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Ship faster**: describe what you want to build and  handles the code.
+- **Stay in sync**: connect the project to GitHub and every change made in  is committed straight to your repository.
+- **Full ownership**: this code is yours. Push to your repository and your changes sync back into , ready for your next prompt.
 
 ## Development
 

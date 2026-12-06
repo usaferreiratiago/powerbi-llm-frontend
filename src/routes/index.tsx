@@ -33,6 +33,10 @@ interface ResetPasswordPayload {
   newPassword: string;
 }
 
+interface MicrosoftLoginUrlResponse {
+  authorizationUrl: string;
+}
+
 export const Route = createFileRoute("/")({
   // Session lives in localStorage, so this screen renders in the browser only.
   ssr: false,
@@ -65,18 +69,30 @@ function errMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+function getBaseApiUrl(): string {
+  return session.getApiUrl().replace(/\/+$/, "");
+}
+
 function getResetTokenFromUrl(): string {
   if (typeof window === "undefined") return "";
   const params = new URLSearchParams(window.location.search);
   return params.get("resetToken")?.trim() ?? "";
 }
 
+function clearAuthQueryParams(): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete("resetToken");
+  url.searchParams.delete("accessToken");
+  url.searchParams.delete("microsoftError");
+  window.history.replaceState({}, "", url.toString());
+}
+
 async function postAuthJson<TPayload extends object>(
   path: string,
   payload: TPayload,
 ): Promise<AuthMessageResponse> {
-  const baseUrl = session.getApiUrl().replace(/\/+$/, "");
-  const response = await fetch(`${baseUrl}${path}`, {
+  const response = await fetch(`${getBaseApiUrl()}${path}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -103,12 +119,59 @@ async function postAuthJson<TPayload extends object>(
   };
 }
 
-function requestForgotPassword(payload: ForgotPasswordPayload): Promise<AuthMessageResponse> {
+function requestForgotPassword(
+  payload: ForgotPasswordPayload,
+): Promise<AuthMessageResponse> {
   return postAuthJson("/api/v1/auth/forgot-password", payload);
 }
 
-function requestResetPassword(payload: ResetPasswordPayload): Promise<AuthMessageResponse> {
+function requestResetPassword(
+  payload: ResetPasswordPayload,
+): Promise<AuthMessageResponse> {
   return postAuthJson("/api/v1/auth/reset-password", payload);
+}
+
+async function fetchMicrosoftAuthorizationUrl(): Promise<string> {
+  const response = await fetch(`${getBaseApiUrl()}/api/v1/auth/microsoft/login`, {
+    method: "GET",
+    headers: {
+      Accept: "application/json",
+    },
+  });
+
+  const data = (await response.json().catch(() => null)) as
+    | { authorizationUrl?: string; message?: string | string[] }
+    | null;
+
+  if (!response.ok) {
+    const detail = Array.isArray(data?.message)
+      ? data.message.join(", ")
+      : data?.message;
+    throw new Error(
+      detail || `Microsoft SSO initialization failed (${response.status}).`,
+    );
+  }
+
+  if (!data?.authorizationUrl) {
+    throw new Error("Microsoft authorization URL was not returned.");
+  }
+
+  return (data as MicrosoftLoginUrlResponse).authorizationUrl;
+}
+
+function MicrosoftIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 21 21"
+      className="size-4 shrink-0"
+    >
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  );
 }
 
 function AuthPage() {
@@ -131,6 +194,28 @@ function AuthPage() {
   };
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const ssoToken = params.get("accessToken")?.trim();
+      const ssoError = params.get("microsoftError")?.trim();
+
+      if (ssoError) {
+        clearAuthQueryParams();
+        toast.error(decodeURIComponent(ssoError));
+        return;
+      }
+
+      if (ssoToken) {
+        session.setToken(ssoToken);
+        clearAuthQueryParams();
+        goToOrg().catch(() => {
+          session.clear();
+          toast.error("Unable to complete Microsoft sign-in.");
+        });
+        return;
+      }
+    }
+
     if (resetToken) return;
     if (session.getToken()) goToOrg().catch(() => session.clear());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,6 +240,14 @@ function AuthPage() {
     onError: (e) => toast.error(errMessage(e)),
   });
 
+  const microsoftLogin = useMutation({
+    mutationFn: fetchMicrosoftAuthorizationUrl,
+    onSuccess: (authorizationUrl) => {
+      window.location.assign(authorizationUrl);
+    },
+    onError: (e) => toast.error(errMessage(e)),
+  });
+
   const forgotPassword = useMutation({
     mutationFn: requestForgotPassword,
     onSuccess: (res) => {
@@ -169,11 +262,7 @@ function AuthPage() {
     onSuccess: (res) => {
       toast.success(res.message);
       setResetToken("");
-      if (typeof window !== "undefined") {
-        const url = new URL(window.location.href);
-        url.searchParams.delete("resetToken");
-        window.history.replaceState({}, "", url.toString());
-      }
+      clearAuthQueryParams();
       setView("auth");
     },
     onError: (e) => toast.error(errMessage(e)),
@@ -223,6 +312,36 @@ function AuthPage() {
       newPassword: nextPassword,
     });
   };
+
+  const renderMicrosoftSsoButton = () => (
+    <div className="mt-6 space-y-4">
+      <div className="relative">
+        <div className="absolute inset-0 flex items-center">
+          <span className="w-full border-t" />
+        </div>
+        <div className="relative flex justify-center text-xs uppercase">
+          <span className="bg-background px-2 text-muted-foreground">
+            Or continue with
+          </span>
+        </div>
+      </div>
+
+      <Button
+        type="button"
+        variant="outline"
+        className="w-full"
+        disabled={microsoftLogin.isPending}
+        onClick={() => microsoftLogin.mutate()}
+      >
+        {microsoftLogin.isPending ? (
+          <Loader2 className="animate-spin" />
+        ) : (
+          <MicrosoftIcon />
+        )}
+        Continue with Microsoft SSO
+      </Button>
+    </div>
+  );
 
   return (
     <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
@@ -294,6 +413,8 @@ function AuthPage() {
                     Sign in
                   </Button>
                 </form>
+
+                {renderMicrosoftSsoButton()}
               </TabsContent>
 
               <TabsContent value="register">
@@ -319,6 +440,8 @@ function AuthPage() {
                     Create workspace
                   </Button>
                 </form>
+
+                {renderMicrosoftSsoButton()}
               </TabsContent>
             </Tabs>
           )}

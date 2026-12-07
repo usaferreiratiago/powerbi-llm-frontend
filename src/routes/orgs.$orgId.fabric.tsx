@@ -24,6 +24,18 @@ const API_URL = (
 
 const API_PREFIX = '/api/v1'
 
+/**
+ * The hosted Microsoft Fabric Power BI MCP endpoint
+ * (https://api.fabric.microsoft.com/v1/mcp/powerbi) only accepts delegated
+ * Microsoft Entra ID user tokens whose audience is the Fabric API. Tokens
+ * minted for https://analysis.windows.net/powerbi/api/.default are rejected
+ * with `401 invalid_request`, as are client-credentials (app-only) tokens.
+ *
+ * Keep this in sync with DEFAULT_FABRIC_MCP_SCOPE on the backend.
+ */
+const FABRIC_MCP_DELEGATED_SCOPE =
+  'https://api.fabric.microsoft.com/.default'
+
 const LIMITS = {
   method: 120,
   toolName: 120,
@@ -63,6 +75,7 @@ type FabricConfigResponse = {
   pbiDatasetId?: string | null
   queryTool?: string
   schemaTool?: string
+  oauthScope?: string
 }
 
 type FabricStatusResponse = {
@@ -70,10 +83,12 @@ type FabricStatusResponse = {
   endpoint: string
   queryTool?: string
   schemaTool?: string
+  oauthScope?: string
   configSource?: 'database' | 'environment'
   hasDefaultToken: boolean
   hasServicePrincipal?: boolean
   requiresDelegatedUserToken?: boolean
+  hasAccessTokenConfigured?: boolean
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
   semanticModelId?: string | null
@@ -439,7 +454,12 @@ function formatApiError(error: unknown, fallback: string): string {
         const authHint = body.wwwAuthenticate
           ? ` (${body.wwwAuthenticate})`
           : ''
-        return `Microsoft Fabric rejected the bearer token (401 Unauthorized)${authHint}. Provide a valid delegated Microsoft Entra ID user token for Power BI / Fabric in the "Direct Bearer Access Token" field above.`
+        return (
+          `Microsoft Fabric rejected the bearer token (401 Unauthorized)${authHint}. ` +
+          `The hosted Fabric MCP endpoint only accepts a delegated Microsoft Entra ID user token whose audience is ${FABRIC_MCP_DELEGATED_SCOPE}. ` +
+          `Paste a fresh delegated token (obtained with that scope via the authorization-code flow) in the "Direct Bearer Access Token" field above. ` +
+          `Client-credentials (app-only) tokens and tokens issued for https://analysis.windows.net/powerbi/api/.default are rejected.`
+        )
       }
       if (body.details) {
         return `${error.message} Details: ${
@@ -685,13 +705,19 @@ function FabricPage() {
     }
   }, [orgId, loadStatus, loadSavedConfig])
 
-  // Only auto-sync tools if a token override is provided or if non-delegated auth is configured
+  // Auto-sync MCP tools whenever we have a usable auth path:
+  //  - a user-pasted override, or
+  //  - a backend-configured static token (hasDefaultToken === true).
+  //
+  // For the hosted Fabric MCP endpoint, `hasDefaultToken` being true means a
+  // delegated static token was configured on the backend; if that token is
+  // correctly scoped it will work, and if not the error will surface here so
+  // the operator can paste a fresh token.
   useEffect(() => {
     const hasOverride = Boolean(sanitizeTokenInput(accessTokenOverride))
     const canAutoSync =
       status?.organizationId === orgId &&
-      (hasOverride ||
-        (status.hasDefaultToken && !status.requiresDelegatedUserToken))
+      (hasOverride || Boolean(status.hasDefaultToken))
 
     if (canAutoSync) {
       void syncTools()
@@ -862,6 +888,11 @@ function FabricPage() {
     Boolean(status?.hasDefaultToken) ||
     Boolean(defaultWorkspaceId.trim())
 
+  const requiresDelegatedTokenWithoutOverride =
+    Boolean(status?.requiresDelegatedUserToken) &&
+    !sanitizeTokenInput(accessTokenOverride) &&
+    !status?.hasDefaultToken
+
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
@@ -965,6 +996,14 @@ function FabricPage() {
                       ? 'Ready (Tenant / Session Context)'
                       : 'Not configured (Save tenant settings below)'}
               </dd>
+              {status.requiresDelegatedUserToken && (
+                <dd className="mt-1 text-xs text-neutral-500">
+                  Required scope:{' '}
+                  <code className="font-mono">
+                    {status.oauthScope ?? FABRIC_MCP_DELEGATED_SCOPE}
+                  </code>
+                </dd>
+              )}
             </div>
 
             <div>
@@ -1030,6 +1069,11 @@ function FabricPage() {
             autoComplete="off"
             className={fieldClass}
           />
+          <span className="mt-1 block text-xs text-neutral-500">
+            The hosted Fabric MCP endpoint only accepts delegated user tokens
+            scoped to{' '}
+            <code className="font-mono">{FABRIC_MCP_DELEGATED_SCOPE}</code>.
+          </span>
         </label>
       </section>
 
@@ -1108,9 +1152,8 @@ function FabricPage() {
 
               {!toolsLoading && !toolsError && filteredTools.length === 0 && (
                 <p className="py-6 text-center text-sm text-neutral-500">
-                  {status?.requiresDelegatedUserToken &&
-                  !sanitizeTokenInput(accessTokenOverride)
-                    ? 'Paste a valid delegated Microsoft Entra ID user token above and click "Sync MCP tools".'
+                  {requiresDelegatedTokenWithoutOverride
+                    ? `Paste a valid delegated Microsoft Entra ID user token scoped to ${FABRIC_MCP_DELEGATED_SCOPE} above and click "Sync MCP tools".`
                     : hasAuthContextAvailable
                       ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
                       : 'Save tenant Power BI settings above or enter a bearer token and click "Sync MCP tools".'}

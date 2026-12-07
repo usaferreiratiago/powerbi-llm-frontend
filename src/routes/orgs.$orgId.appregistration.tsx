@@ -768,7 +768,7 @@ function OrgAppRegistrationPage() {
                 onClick={() => setProviderFilter(tab)}
                 className={`rounded-md border px-3 py-1 text-xs font-medium ${
                   providerFilter === tab
-                    ? 'border-blue-600 bg-blue-600 text-white'
+                    ? 'className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50'
                     : 'border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
                 }`}
               >

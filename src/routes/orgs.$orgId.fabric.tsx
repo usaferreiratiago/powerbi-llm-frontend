@@ -57,6 +57,7 @@ class ApiError extends Error {
 }
 
 type FabricConfigResponse = {
+  organizationId?: string
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
   queryTool?: string
@@ -528,71 +529,80 @@ function FabricPage() {
     }
   }, [workspaceId, defaultWorkspaceId, accessTokenOverride, tmdlVersion])
 
-  const loadSavedConfig = useCallback(async () => {
-    try {
-      const cfg = await request<FabricConfigResponse>(
-        `/organizations/${encodeURIComponent(orgId)}/fabric/config`,
-      )
-      if (!cfg || typeof cfg !== 'object') {
-        return
-      }
-      if (cfg.pbiWorkspaceId) {
-        setDefaultWorkspaceId(cfg.pbiWorkspaceId)
-      }
-      if (cfg.pbiDatasetId) {
-        setDefaultDatasetId(cfg.pbiDatasetId)
-      }
-      if (cfg.queryTool) {
-        setSelectedToolName((current) =>
-          current === 'ExecuteQuery' ? cfg.queryTool! : current,
+  const loadSavedConfig = useCallback(
+    async (requestToken: number) => {
+      try {
+        const cfg = await request<FabricConfigResponse>(
+          `/organizations/${encodeURIComponent(orgId)}/fabric/config`,
         )
+        if (requestToken !== statusRequestId.current) {
+          return
+        }
+        if (!cfg || typeof cfg !== 'object') {
+          return
+        }
+        if (cfg.pbiWorkspaceId) {
+          setDefaultWorkspaceId(cfg.pbiWorkspaceId)
+        }
+        if (cfg.pbiDatasetId) {
+          setDefaultDatasetId(cfg.pbiDatasetId)
+        }
+        if (cfg.queryTool) {
+          setSelectedToolName((current) =>
+            current === 'ExecuteQuery' ? cfg.queryTool! : current,
+          )
+        }
+      } catch {
+        // Optional config endpoint may not exist yet; keep manual/session form state.
       }
-    } catch {
-      // Optional config endpoint may not exist yet; keep manual/session form state.
-    }
-  }, [orgId])
+    },
+    [orgId],
+  )
 
-  const loadStatus = useCallback(async () => {
-    const currentRequest = ++statusRequestId.current
-    setStatusLoading(true)
-    setStatusError(null)
+  const loadStatus = useCallback(
+    async (requestToken: number) => {
+      setStatusLoading(true)
+      setStatusError(null)
 
-    try {
-      const data = await request<FabricStatusResponse>(
-        `/organizations/${encodeURIComponent(orgId)}/fabric/status?probe=true`,
-      )
+      try {
+        const data = await request<FabricStatusResponse>(
+          `/organizations/${encodeURIComponent(orgId)}/fabric/status?probe=true`,
+        )
 
-      if (currentRequest !== statusRequestId.current) {
-        return
-      }
+        if (requestToken !== statusRequestId.current) {
+          return
+        }
 
-      setStatus(data)
-      if (data.pbiWorkspaceId) {
-        setDefaultWorkspaceId((prev) => prev || data.pbiWorkspaceId || '')
-      }
-      const modelId = data.pbiDatasetId || data.semanticModelId
-      if (modelId) {
-        setDefaultDatasetId((prev) => prev || modelId)
-      }
-    } catch (error) {
-      if (currentRequest !== statusRequestId.current) {
-        return
-      }
+        setStatus(data)
+        if (data.pbiWorkspaceId) {
+          setDefaultWorkspaceId((prev) => prev || data.pbiWorkspaceId || '')
+        }
+        const modelId = data.pbiDatasetId || data.semanticModelId
+        if (modelId) {
+          setDefaultDatasetId((prev) => prev || modelId)
+        }
+      } catch (error) {
+        if (requestToken !== statusRequestId.current) {
+          return
+        }
 
-      setStatusError(
-        formatApiError(
-          error,
-          'An unexpected error occurred while loading Fabric status.',
-        ),
-      )
-    } finally {
-      if (currentRequest === statusRequestId.current) {
-        setStatusLoading(false)
+        setStatusError(
+          formatApiError(
+            error,
+            'An unexpected error occurred while loading Fabric status.',
+          ),
+        )
+      } finally {
+        if (requestToken === statusRequestId.current) {
+          setStatusLoading(false)
+        }
       }
-    }
-  }, [orgId])
+    },
+    [orgId],
+  )
 
   const syncTools = useCallback(async () => {
+    const currentRequest = statusRequestId.current
     setToolsLoading(true)
     setToolsError(null)
     setToolActionError(null)
@@ -605,6 +615,10 @@ function FabricPage() {
           body: JSON.stringify(buildMcpContext()),
         },
       )
+
+      if (currentRequest !== statusRequestId.current) {
+        return
+      }
 
       setLastRpcResponse(response)
 
@@ -625,6 +639,9 @@ function FabricPage() {
         setSelectedToolName((current) => current.trim() || discovered[0].name)
       }
     } catch (error) {
+      if (currentRequest !== statusRequestId.current) {
+        return
+      }
       setToolsError(
         formatApiError(
           error,
@@ -632,27 +649,41 @@ function FabricPage() {
         ),
       )
     } finally {
-      setToolsLoading(false)
+      if (currentRequest === statusRequestId.current) {
+        setToolsLoading(false)
+      }
     }
   }, [orgId, buildMcpContext])
 
-  // Load connection status and saved tenant defaults once per organization
+  // Reset tenant-scoped state and load connection status + saved defaults per orgId
   useEffect(() => {
-    void loadStatus()
-    void loadSavedConfig()
+    const currentRequest = ++statusRequestId.current
+    setStatus(null)
+    setStatusError(null)
+    setDefaultWorkspaceId('')
+    setDefaultDatasetId('')
+    setWorkspaceId('')
+    setTools([])
+    setToolsError(null)
+    setToolActionError(null)
+    setRpcActionError(null)
+    setLastRpcResponse(null)
+
+    void loadStatus(currentRequest)
+    void loadSavedConfig(currentRequest)
 
     return () => {
       statusRequestId.current += 1
     }
-  }, [loadStatus, loadSavedConfig])
+  }, [orgId, loadStatus, loadSavedConfig])
 
   // Only auto-sync tools if the server already has a default token configured
   useEffect(() => {
-    if (status?.hasDefaultToken) {
+    if (status?.hasDefaultToken && status.organizationId === orgId) {
       void syncTools()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.hasDefaultToken])
+  }, [status?.hasDefaultToken, status?.organizationId, orgId])
 
   const filteredTools = useMemo(() => {
     const query = toolFilter.trim().toLowerCase()
@@ -819,14 +850,20 @@ function FabricPage() {
     <main className="mx-auto max-w-6xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">
-            Microsoft Fabric Power BI MCP
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">
+              Microsoft Fabric Power BI MCP
+            </h1>
+            <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+              Org: {orgId}
+            </span>
+          </div>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
             Manage multi-tenant Microsoft Entra ID and Power BI settings, inspect
             MCP tools, execute Power BI queries or metadata tools, and send
-            JSON-RPC 2.0 calls against your Fabric Power BI MCP endpoint.
+            JSON-RPC 2.0 calls against your organization&apos;s Fabric Power BI
+            MCP endpoint.
           </p>
         </div>
 
@@ -834,8 +871,9 @@ function FabricPage() {
           <button
             type="button"
             onClick={() => {
-              void loadStatus()
-              void loadSavedConfig()
+              const token = statusRequestId.current
+              void loadStatus(token)
+              void loadSavedConfig(token)
             }}
             disabled={statusLoading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
@@ -922,7 +960,7 @@ function FabricPage() {
       </section>
 
       {/* Multi-tenant configuration panel */}
-      <FabricSettingsPanel orgId={orgId} />
+      <FabricSettingsPanel key={orgId} orgId={orgId} />
 
       {/* Optional workspace, TMDL version & bearer token override controls */}
       <section

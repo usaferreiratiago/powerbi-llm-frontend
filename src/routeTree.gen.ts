@@ -24,6 +24,7 @@ import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.membe
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
 import { Route as OrgsOrgIdVpnRouteImport } from './routes/orgs.$orgId.vpn'
+import { Route as OrgsOrgIdAppregistrationRouteImport } from './routes/orgs.$orgId.appregistration'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -102,6 +103,11 @@ const OrgsOrgIdVpnRoute = OrgsOrgIdVpnRouteImport.update({
   path: '/vpn',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdAppregistrationRoute = OrgsOrgIdAppregistrationRouteImport.update({
+  id: '/appregistration',
+  path: '/appregistration',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
   id: '/models/',
   path: '/models/',
@@ -128,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -146,6 +153,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -166,6 +174,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -187,6 +196,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -205,6 +215,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -224,6 +235,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -339,6 +351,13 @@ declare module '@tanstack/react-router' {
       path: '/vpn'
       fullPath: '/orgs/$orgId/vpn'
       preLoaderRoute: typeof OrgsOrgIdVpnRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/appregistration': {
+      id: '/orgs/$orgId/appregistration'
+      path: '/appregistration'
+      fullPath: '/orgs/$orgId/appregistration'
+      preLoaderRoute: typeof OrgsOrgIdAppregistrationRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/models/': {

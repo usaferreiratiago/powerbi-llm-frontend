@@ -26,6 +26,7 @@ const API_PREFIX = '/api/v1'
 const LIMITS = {
   model: 160,
   apiKey: 500,
+  baseUrl: 512,
   systemPrompt: 8000,
   prompt: 32000,
 } as const
@@ -47,6 +48,7 @@ type ProviderCatalogItem = {
   provider: AiProvider
   name: string
   defaultModel: string
+  defaultBaseUrl?: string
   models: AiModelOption[]
 }
 
@@ -61,6 +63,7 @@ type AiProviderConfig = {
   hasSavedApiKey: boolean
   maskedApiKey: string | null
   usingEnvFallback?: boolean
+  baseUrl?: string | null
   systemPrompt: string | null
   temperature: number
   maxTokens: number
@@ -70,14 +73,15 @@ type AiProviderConfig = {
 }
 
 type GenerateAiResponse = {
+  organizationId?: string
   provider: AiProvider
   model: string
   output: string
 }
 
 type MemberRecord = {
-  id: string
-  userId: string
+  id?: string
+  userId?: string
   role: Role
   user?: {
     id?: string
@@ -95,6 +99,7 @@ type CurrentUser = {
 type ConfigFormState = {
   model: string
   apiKey: string
+  baseUrl: string
   systemPrompt: string
   temperature: string
   maxTokens: string
@@ -124,6 +129,7 @@ const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
     provider: 'CLAUDE',
     name: 'Claude (Anthropic)',
     defaultModel: 'claude-sonnet-4-5',
+    defaultBaseUrl: 'https://api.anthropic.com/v1/messages',
     models: [
       { id: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5', recommended: true },
       { id: 'claude-opus-4-5', label: 'Claude Opus 4.5' },
@@ -134,6 +140,7 @@ const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
     provider: 'GEMINI',
     name: 'Gemini (Google)',
     defaultModel: 'gemini-2.5-flash',
+    defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     models: [
       { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', recommended: true },
       { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
@@ -144,6 +151,7 @@ const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
     provider: 'OPENAI',
     name: 'OpenAI',
     defaultModel: 'gpt-4.1',
+    defaultBaseUrl: 'https://api.openai.com/v1/chat/completions',
     models: [
       { id: 'gpt-4.1', label: 'GPT-4.1', recommended: true },
       { id: 'gpt-4.1-mini', label: 'GPT-4.1 Mini' },
@@ -154,6 +162,7 @@ const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
     provider: 'DEEPSEEK',
     name: 'DeepSeek',
     defaultModel: 'deepseek-chat',
+    defaultBaseUrl: 'https://api.deepseek.com/chat/completions',
     models: [
       { id: 'deepseek-chat', label: 'DeepSeek Chat (V3)', recommended: true },
       { id: 'deepseek-reasoner', label: 'DeepSeek Reasoner (R1)' },
@@ -461,6 +470,7 @@ function buildDefaultConfig(
     hasApiKey: false,
     hasSavedApiKey: false,
     maskedApiKey: null,
+    baseUrl: null,
     systemPrompt: null,
     temperature: 0.2,
     maxTokens: 2048,
@@ -474,6 +484,7 @@ function configToForm(cfg: AiProviderConfig): ConfigFormState {
   return {
     model: cfg.model,
     apiKey: '',
+    baseUrl: cfg.baseUrl ?? '',
     systemPrompt: cfg.systemPrompt ?? '',
     temperature: String(cfg.temperature ?? 0.2),
     maxTokens: String(cfg.maxTokens ?? 2048),
@@ -494,6 +505,7 @@ function AiSettingsPage() {
   const [form, setForm] = useState<ConfigFormState>({
     model: FALLBACK_CATALOG.CLAUDE.defaultModel,
     apiKey: '',
+    baseUrl: '',
     systemPrompt: '',
     temperature: '0.2',
     maxTokens: '2048',
@@ -542,6 +554,8 @@ function AiSettingsPage() {
     const currentRequest = ++requestId.current
     setLoading(true)
     setLoadError(null)
+    setGenResult(null)
+    setGenError(null)
 
     try {
       const [providersOutcome, configsOutcome, membersOutcome, meOutcome] =
@@ -595,6 +609,7 @@ function AiSettingsPage() {
         if (existing) {
           return {
             ...existing,
+            organizationId: existing.organizationId || orgId,
             providerName: existing.providerName || cat?.name || provider,
             availableModels:
               existing.availableModels?.length > 0
@@ -723,6 +738,7 @@ function AiSettingsPage() {
 
     const trimmedModel = form.model.trim()
     const trimmedKey = form.apiKey.trim()
+    const trimmedBaseUrl = form.baseUrl.trim()
     const trimmedSystemPrompt = form.systemPrompt.trim()
     const parsedTemp = Number(form.temperature)
     const parsedMaxTokens = Number(form.maxTokens)
@@ -737,6 +753,10 @@ function AiSettingsPage() {
     }
     if (trimmedKey.length > LIMITS.apiKey) {
       setFormError(`API key must be at most ${LIMITS.apiKey} characters.`)
+      return
+    }
+    if (trimmedBaseUrl.length > LIMITS.baseUrl) {
+      setFormError(`Base URL must be at most ${LIMITS.baseUrl} characters.`)
       return
     }
     if (trimmedSystemPrompt.length > LIMITS.systemPrompt) {
@@ -770,6 +790,7 @@ function AiSettingsPage() {
             provider: selectedProvider,
             model: trimmedModel,
             ...(trimmedKey ? { apiKey: trimmedKey } : {}),
+            baseUrl: trimmedBaseUrl || null,
             systemPrompt: trimmedSystemPrompt || null,
             temperature: parsedTemp,
             maxTokens: parsedMaxTokens,
@@ -778,19 +799,24 @@ function AiSettingsPage() {
         },
       )
 
+      const normalizedSaved: AiProviderConfig = {
+        ...saved,
+        organizationId: saved.organizationId || orgId,
+      }
+
       const updatedList = configs.map((item) => {
-        if (item.provider === saved.provider) {
-          return saved
+        if (item.provider === normalizedSaved.provider) {
+          return normalizedSaved
         }
-        if (saved.isActive) {
+        if (normalizedSaved.isActive) {
           return { ...item, isActive: false }
         }
         return item
       })
 
       setConfigs(updatedList)
-      setForm(configToForm(saved))
-      setToast(`${saved.providerName} configuration saved.`)
+      setForm(configToForm(normalizedSaved))
+      setToast(`${normalizedSaved.providerName} configuration saved.`)
     } catch (error) {
       if (isApiError(error)) {
         if (error.status === 401) {
@@ -879,7 +905,10 @@ function AiSettingsPage() {
         },
       )
 
-      setGenResult(response)
+      setGenResult({
+        ...response,
+        organizationId: response.organizationId || orgId,
+      })
     } catch (error) {
       if (isApiError(error)) {
         setGenError(error.message)
@@ -898,10 +927,15 @@ function AiSettingsPage() {
     <main className="mx-auto max-w-5xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">AI Providers & Models</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold">AI Providers & Models</h1>
+            <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+              Org: {orgId}
+            </span>
+          </div>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Choose between Claude, Gemini, OpenAI, and DeepSeek, select models,
-            and store encrypted API keys per organization without editing{' '}
+            Configure Claude, Gemini, OpenAI, and DeepSeek models and
+            organization-scoped encrypted API keys without editing{' '}
             <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">
               .env
             </code>
@@ -1006,7 +1040,7 @@ function AiSettingsPage() {
           {!canManage && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
               Administrator or owner access is required to modify AI provider
-              models and API keys.
+              models and API keys for this organization.
             </div>
           )}
 
@@ -1039,7 +1073,7 @@ function AiSettingsPage() {
                   }
                   className="h-4 w-4 rounded border-neutral-300"
                 />
-                <span>Set as active default provider</span>
+                <span>Set as active organization default</span>
               </label>
             </div>
 
@@ -1130,6 +1164,27 @@ function AiSettingsPage() {
                 />
               </label>
 
+              {/* Custom Base URL */}
+              <label className="block text-sm sm:col-span-2">
+                <span className="mb-1 block font-medium">
+                  Custom Endpoint / Base URL (Optional)
+                </span>
+                <input
+                  type="url"
+                  value={form.baseUrl}
+                  maxLength={LIMITS.baseUrl}
+                  disabled={!canManage || saving}
+                  onChange={(event) =>
+                    setForm((prev) => ({ ...prev, baseUrl: event.target.value }))
+                  }
+                  placeholder={
+                    FALLBACK_CATALOG[selectedProvider].defaultBaseUrl ||
+                    'Optional endpoint URL override'
+                  }
+                  className={fieldClass}
+                />
+              </label>
+
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
                   Temperature (0 – 2)
@@ -1215,7 +1270,8 @@ function AiSettingsPage() {
                 <button
                   type="submit"
                   disabled={saving || deleting}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {saving ? 'Saving...' : 'Save AI configuration'}
                 </button>
               </div>
@@ -1230,7 +1286,8 @@ function AiSettingsPage() {
             <div>
               <h2 className="text-base font-semibold">Test Prompt Generation</h2>
               <p className="text-xs text-neutral-500">
-                Sends a test prompt using{' '}
+                Sends a test prompt for organization{' '}
+                <span className="font-mono">{orgId}</span> using{' '}
                 <span className="font-medium">
                   {activeConfig?.providerName ?? selectedProvider}
                 </span>{' '}
@@ -1265,18 +1322,24 @@ function AiSettingsPage() {
               <button
                 type="submit"
                 disabled={!canGenerate || generating}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 {generating ? 'Generating...' : 'Run test prompt'}
               </button>
             </div>
 
             {genResult && (
               <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
-                <div className="mb-2 flex items-center justify-between text-xs text-neutral-500">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
                   <span>
                     Response from <strong>{genResult.provider}</strong> (
                     <code className="font-mono">{genResult.model}</code>)
                   </span>
+                  {genResult.organizationId && (
+                    <span className="font-mono">
+                      Org: {genResult.organizationId}
+                    </span>
+                  )}
                 </div>
                 <pre className="whitespace-pre-wrap wrap-break-word font-sans text-sm">
                   {genResult.output}

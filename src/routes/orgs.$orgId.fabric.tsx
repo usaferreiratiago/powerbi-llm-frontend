@@ -31,6 +31,11 @@ const API_PREFIX = '/api/v1'
  * minted for https://analysis.windows.net/powerbi/api/.default are rejected
  * with `401 invalid_request`, as are client-credentials (app-only) tokens.
  *
+ * Obtain a token via the authorization-code flow with:
+ *   scope = https://api.fabric.microsoft.com/.default offline_access
+ * Delegated permissions on Fabric API (minimum):
+ *   Workspace.Read.All, Dataset.Read.All (add Capacity.Read.All if needed)
+ *
  * Keep this in sync with DEFAULT_FABRIC_MCP_SCOPE on the backend.
  */
 const FABRIC_MCP_DELEGATED_SCOPE =
@@ -43,6 +48,9 @@ const LIMITS = {
   tmdlVersion: 120,
   jsonPayload: 20000,
 } as const
+
+/** Debounce window (ms) applied before auto-syncing on token input change. */
+const TOKEN_AUTOSYNC_DEBOUNCE_MS = 800
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -457,7 +465,7 @@ function formatApiError(error: unknown, fallback: string): string {
         return (
           `Microsoft Fabric rejected the bearer token (401 Unauthorized)${authHint}. ` +
           `The hosted Fabric MCP endpoint only accepts a delegated Microsoft Entra ID user token whose audience is ${FABRIC_MCP_DELEGATED_SCOPE}. ` +
-          `Paste a fresh delegated token (obtained with that scope via the authorization-code flow) in the "Direct Bearer Access Token" field above. ` +
+          `Paste a fresh delegated token (obtained with that scope via the authorization-code flow, with the delegated Power BI permissions consented) in the "Direct Bearer Access Token" field above. ` +
           `Client-credentials (app-only) tokens and tokens issued for https://analysis.windows.net/powerbi/api/.default are rejected.`
         )
       }
@@ -468,6 +476,12 @@ function formatApiError(error: unknown, fallback: string): string {
             : JSON.stringify(body.details)
         }`
       }
+    }
+    if (error.status === 503) {
+      // Backend rejects hosted-endpoint requests that have no delegated
+      // access token. Surface that verbatim; the message already names the
+      // required scope.
+      return error.message
     }
     return error.message
   }
@@ -495,6 +509,10 @@ function FabricPage() {
   const [workspaceId, setWorkspaceId] = useState('')
   const [tmdlVersion, setTmdlVersion] = useState('')
   const [accessTokenOverride, setAccessTokenOverride] = useState('')
+
+  // Debounced copy of the token override. Only this value drives auto-sync,
+  // so pasting a token triggers exactly one sync (not one per keystroke).
+  const [debouncedAccessToken, setDebouncedAccessToken] = useState('')
 
   // Discovered MCP tools
   const [tools, setTools] = useState<McpToolDefinition[]>([])
@@ -537,12 +555,26 @@ function FabricPage() {
 
   const statusRequestId = useRef(0)
 
+  /**
+   * Guard so we never auto-sync more than once for the same (orgId, token)
+   * combination. Cleared on org switch.
+   */
+  const lastAutoSyncKeyRef = useRef<string | null>(null)
+
   const sanitizeTokenInput = (raw: string): string => {
     const trimmed = raw.trim()
     return trimmed.toLowerCase().startsWith('bearer ')
       ? trimmed.slice(7).trim()
       : trimmed
   }
+
+  // Debounce the token override so we don't fire a sync per keystroke.
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      setDebouncedAccessToken(accessTokenOverride)
+    }, TOKEN_AUTOSYNC_DEBOUNCE_MS)
+    return () => clearTimeout(handle)
+  }, [accessTokenOverride])
 
   // Only send fields supported by FabricMcpRequestDto / CallFabricToolDto
   const buildMcpContext = useCallback(() => {
@@ -683,7 +715,7 @@ function FabricPage() {
     }
   }, [orgId, buildMcpContext])
 
-  // Reset tenant-scoped state and load connection status + saved defaults per orgId
+  // Reset tenant-scoped state on org switch.
   useEffect(() => {
     const currentRequest = ++statusRequestId.current
     setStatus(null)
@@ -696,6 +728,8 @@ function FabricPage() {
     setToolActionError(null)
     setRpcActionError(null)
     setLastRpcResponse(null)
+    setDebouncedAccessToken('')
+    lastAutoSyncKeyRef.current = null
 
     void loadStatus(currentRequest)
     void loadSavedConfig(currentRequest)
@@ -705,28 +739,47 @@ function FabricPage() {
     }
   }, [orgId, loadStatus, loadSavedConfig])
 
-  // Auto-sync MCP tools whenever we have a usable auth path:
-  //  - a user-pasted override, or
-  //  - a backend-configured static token (hasDefaultToken === true).
-  //
-  // For the hosted Fabric MCP endpoint, `hasDefaultToken` being true means a
-  // delegated static token was configured on the backend; if that token is
-  // correctly scoped it will work, and if not the error will surface here so
-  // the operator can paste a fresh token.
+  /**
+   * Auto-sync MCP tools when a usable credential path exists:
+   *
+   *  - The hosted Fabric MCP endpoint NEVER accepts a backend static token,
+   *    so `status.hasDefaultToken` is always false there. The user must paste
+   *    a delegated user token; once the debounced value lands, we sync
+   *    automatically.
+   *
+   *  - Custom (non-hosted) MCP endpoints may still use backend credentials,
+   *    in which case `status.hasDefaultToken === true` and we sync right after
+   *    the status probe completes.
+   *
+   * The `lastAutoSyncKeyRef` guard prevents redundant syncs for the same
+   * (orgId, token) combination.
+   */
   useEffect(() => {
-    const hasOverride = Boolean(sanitizeTokenInput(accessTokenOverride))
-    const canAutoSync =
-      status?.organizationId === orgId &&
-      (hasOverride || Boolean(status.hasDefaultToken))
-
-    if (canAutoSync) {
-      void syncTools()
+    if (!status || status.organizationId !== orgId) {
+      return
     }
+
+    const cleanToken = sanitizeTokenInput(debouncedAccessToken)
+    const hasOverride = Boolean(cleanToken)
+    const hasBackendCredentials = Boolean(status.hasDefaultToken)
+
+    if (!hasOverride && !hasBackendCredentials) {
+      // Nothing usable to authenticate with yet.
+      return
+    }
+
+    const syncKey = `${orgId}:${cleanToken}`
+    if (lastAutoSyncKeyRef.current === syncKey) {
+      return
+    }
+    lastAutoSyncKeyRef.current = syncKey
+
+    void syncTools()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    status?.hasDefaultToken,
-    status?.requiresDelegatedUserToken,
+    debouncedAccessToken,
     status?.organizationId,
+    status?.hasDefaultToken,
     orgId,
   ])
 
@@ -883,15 +936,22 @@ function FabricPage() {
     }
   }
 
+  const hasTokenOverride = Boolean(sanitizeTokenInput(accessTokenOverride))
+  const hostedEndpointNeedsToken = Boolean(status?.requiresDelegatedUserToken)
+  const hasBackendCredentials = Boolean(status?.hasDefaultToken)
+
+  /**
+   * Whether the user has any credential path that can actually succeed.
+   * For the hosted endpoint, a workspace-only context is NOT enough — the
+   * backend will reject the request with 503.
+   */
   const hasAuthContextAvailable =
-    Boolean(sanitizeTokenInput(accessTokenOverride)) ||
-    Boolean(status?.hasDefaultToken) ||
-    Boolean(defaultWorkspaceId.trim())
+    hasTokenOverride ||
+    hasBackendCredentials ||
+    (!hostedEndpointNeedsToken && Boolean(defaultWorkspaceId.trim()))
 
   const requiresDelegatedTokenWithoutOverride =
-    Boolean(status?.requiresDelegatedUserToken) &&
-    !sanitizeTokenInput(accessTokenOverride) &&
-    !status?.hasDefaultToken
+    hostedEndpointNeedsToken && !hasTokenOverride
 
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
@@ -984,9 +1044,11 @@ function FabricPage() {
                 Auth &amp; Config Source
               </dt>
               <dd className="mt-1 text-sm font-medium">
-                {status.requiresDelegatedUserToken
-                  ? `Delegated User Token Required (${status.configSource ?? 'environment'})`
-                  : status.hasDefaultToken
+                {hostedEndpointNeedsToken
+                  ? hasTokenOverride
+                    ? `Ready (Delegated Token Override · ${status.configSource ?? 'environment'})`
+                    : 'Delegated User Token Required'
+                  : hasBackendCredentials
                     ? `Ready (${
                         status.hasServicePrincipal
                           ? 'OAuth2 Service Principal'
@@ -996,13 +1058,22 @@ function FabricPage() {
                       ? 'Ready (Tenant / Session Context)'
                       : 'Not configured (Save tenant settings below)'}
               </dd>
-              {status.requiresDelegatedUserToken && (
-                <dd className="mt-1 text-xs text-neutral-500">
-                  Required scope:{' '}
-                  <code className="font-mono">
-                    {status.oauthScope ?? FABRIC_MCP_DELEGATED_SCOPE}
-                  </code>
-                </dd>
+              {hostedEndpointNeedsToken && (
+                <>
+                  <dd className="mt-1 text-xs text-neutral-500">
+                    Required scope:{' '}
+                    <code className="font-mono">
+                      {status.oauthScope ?? FABRIC_MCP_DELEGATED_SCOPE}
+                    </code>
+                  </dd>
+                  {!hasTokenOverride && (
+                    <dd className="mt-1 text-xs text-amber-600 dark:text-amber-400">
+                      Paste a delegated user token in the “Direct Bearer Access
+                      Token” field below. Client-credentials tokens are rejected
+                      by this endpoint.
+                    </dd>
+                  )}
+                </>
               )}
             </div>
 
@@ -1072,7 +1143,8 @@ function FabricPage() {
           <span className="mt-1 block text-xs text-neutral-500">
             The hosted Fabric MCP endpoint only accepts delegated user tokens
             scoped to{' '}
-            <code className="font-mono">{FABRIC_MCP_DELEGATED_SCOPE}</code>.
+            <code className="font-mono">{FABRIC_MCP_DELEGATED_SCOPE}</code>{' '}
+            (authorization-code flow). Client-credentials tokens are rejected.
           </span>
         </label>
       </section>
@@ -1153,10 +1225,10 @@ function FabricPage() {
               {!toolsLoading && !toolsError && filteredTools.length === 0 && (
                 <p className="py-6 text-center text-sm text-neutral-500">
                   {requiresDelegatedTokenWithoutOverride
-                    ? `Paste a valid delegated Microsoft Entra ID user token scoped to ${FABRIC_MCP_DELEGATED_SCOPE} above and click "Sync MCP tools".`
+                    ? `Paste a valid delegated Microsoft Entra ID user token scoped to ${FABRIC_MCP_DELEGATED_SCOPE} above — tools will sync automatically, or click "Sync MCP tools".`
                     : hasAuthContextAvailable
                       ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
-                      : 'Save tenant Power BI settings above or enter a bearer token and click "Sync MCP tools".'}
+                      : 'Save tenant Power BI settings above or paste a bearer token to begin.'}
                 </p>
               )}
 

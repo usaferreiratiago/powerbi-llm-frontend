@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as OrgsOrgIdRouteImport } from './routes/orgs.$orgId'
 import { Route as OrgsOrgIdIndexRouteImport } from './routes/orgs.$orgId.index'
 import { Route as OrgsOrgIdAiRouteImport } from './routes/orgs.$orgId.ai'
+import { Route as OrgsOrgIdAppregistrationRouteImport } from './routes/orgs.$orgId.appregistration'
 import { Route as OrgsOrgIdAuditRouteImport } from './routes/orgs.$orgId.audit'
 import { Route as OrgsOrgIdChatRouteImport } from './routes/orgs.$orgId.chat'
 import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.company'
@@ -24,7 +25,6 @@ import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.membe
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
 import { Route as OrgsOrgIdVpnRouteImport } from './routes/orgs.$orgId.vpn'
-import { Route as OrgsOrgIdAppregistrationRouteImport } from './routes/orgs.$orgId.appregistration'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
 import { Route as OrgsOrgIdModelsModelIdRouteImport } from './routes/orgs.$orgId.models.$modelId'
 
@@ -48,6 +48,12 @@ const OrgsOrgIdAiRoute = OrgsOrgIdAiRouteImport.update({
   path: '/ai',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdAppregistrationRoute =
+  OrgsOrgIdAppregistrationRouteImport.update({
+    id: '/appregistration',
+    path: '/appregistration',
+    getParentRoute: () => OrgsOrgIdRoute,
+  } as any)
 const OrgsOrgIdAuditRoute = OrgsOrgIdAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -103,11 +109,6 @@ const OrgsOrgIdVpnRoute = OrgsOrgIdVpnRouteImport.update({
   path: '/vpn',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
-const OrgsOrgIdAppregistrationRoute = OrgsOrgIdAppregistrationRouteImport.update({
-  id: '/appregistration',
-  path: '/appregistration',
-  getParentRoute: () => OrgsOrgIdRoute,
-} as any)
 const OrgsOrgIdModelsIndexRoute = OrgsOrgIdModelsIndexRouteImport.update({
   id: '/models/',
   path: '/models/',
@@ -123,6 +124,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
@@ -134,7 +136,6 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
-  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -142,6 +143,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
@@ -153,7 +155,6 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
-  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models': typeof OrgsOrgIdModelsIndexRoute
@@ -163,6 +164,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/orgs/$orgId': typeof OrgsOrgIdRouteWithChildren
   '/orgs/$orgId/ai': typeof OrgsOrgIdAiRoute
+  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/audit': typeof OrgsOrgIdAuditRoute
   '/orgs/$orgId/chat': typeof OrgsOrgIdChatRoute
   '/orgs/$orgId/company': typeof OrgsOrgIdCompanyRoute
@@ -174,7 +176,6 @@ export interface FileRoutesById {
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
-  '/orgs/$orgId/appregistration': typeof OrgsOrgIdAppregistrationRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
   '/orgs/$orgId/models/': typeof OrgsOrgIdModelsIndexRoute
@@ -185,6 +186,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId'
     | '/orgs/$orgId/ai'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
@@ -196,7 +198,6 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
-    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -204,6 +205,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/orgs/$orgId/ai'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
@@ -215,7 +217,6 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
-    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models'
@@ -224,6 +225,7 @@ export interface FileRouteTypes {
     | '/'
     | '/orgs/$orgId'
     | '/orgs/$orgId/ai'
+    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/audit'
     | '/orgs/$orgId/chat'
     | '/orgs/$orgId/company'
@@ -235,7 +237,6 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/vpn'
-    | '/orgs/$orgId/appregistration'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
     | '/orgs/$orgId/models/'
@@ -274,6 +275,13 @@ declare module '@tanstack/react-router' {
       path: '/ai'
       fullPath: '/orgs/$orgId/ai'
       preLoaderRoute: typeof OrgsOrgIdAiRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
+    '/orgs/$orgId/appregistration': {
+      id: '/orgs/$orgId/appregistration'
+      path: '/appregistration'
+      fullPath: '/orgs/$orgId/appregistration'
+      preLoaderRoute: typeof OrgsOrgIdAppregistrationRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
     '/orgs/$orgId/audit': {
@@ -353,13 +361,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdVpnRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
-    '/orgs/$orgId/appregistration': {
-      id: '/orgs/$orgId/appregistration'
-      path: '/appregistration'
-      fullPath: '/orgs/$orgId/appregistration'
-      preLoaderRoute: typeof OrgsOrgIdAppregistrationRouteImport
-      parentRoute: typeof OrgsOrgIdRoute
-    }
     '/orgs/$orgId/models/': {
       id: '/orgs/$orgId/models/'
       path: '/models'
@@ -379,6 +380,7 @@ declare module '@tanstack/react-router' {
 
 interface OrgsOrgIdRouteChildren {
   OrgsOrgIdAiRoute: typeof OrgsOrgIdAiRoute
+  OrgsOrgIdAppregistrationRoute: typeof OrgsOrgIdAppregistrationRoute
   OrgsOrgIdAuditRoute: typeof OrgsOrgIdAuditRoute
   OrgsOrgIdChatRoute: typeof OrgsOrgIdChatRoute
   OrgsOrgIdCompanyRoute: typeof OrgsOrgIdCompanyRoute
@@ -397,6 +399,7 @@ interface OrgsOrgIdRouteChildren {
 
 const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdAiRoute: OrgsOrgIdAiRoute,
+  OrgsOrgIdAppregistrationRoute: OrgsOrgIdAppregistrationRoute,
   OrgsOrgIdAuditRoute: OrgsOrgIdAuditRoute,
   OrgsOrgIdChatRoute: OrgsOrgIdChatRoute,
   OrgsOrgIdCompanyRoute: OrgsOrgIdCompanyRoute,

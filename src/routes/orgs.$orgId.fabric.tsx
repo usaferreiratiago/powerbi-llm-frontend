@@ -41,6 +41,7 @@ type ApiErrorResponse = {
   error?: string
   statusCode?: number
   status?: number
+  wwwAuthenticate?: string
   details?: unknown
 }
 
@@ -72,6 +73,7 @@ type FabricStatusResponse = {
   configSource?: 'database' | 'environment'
   hasDefaultToken: boolean
   hasServicePrincipal?: boolean
+  requiresDelegatedUserToken?: boolean
   pbiWorkspaceId?: string | null
   pbiDatasetId?: string | null
   semanticModelId?: string | null
@@ -428,10 +430,16 @@ function formatApiError(error: unknown, fallback: string): string {
     if (error.status === 404) {
       return 'Organization or Fabric endpoint was not found.'
     }
+    if (error.status === 500) {
+      return `${error.message} If saved credentials fail to decrypt after changing encryption/JWT keys, re-save the Fabric configuration panel above.`
+    }
     if (error.status === 502 && error.body && typeof error.body === 'object') {
       const body = error.body as ApiErrorResponse
       if (body.status === 401) {
-        return 'Microsoft Fabric rejected the bearer token (401 Unauthorized). Verify that the token is unexpired, has Power BI / Fabric audience and scopes (Dataset.Read.All / Workspace.Read.All), and was not pasted as an expired token.'
+        const authHint = body.wwwAuthenticate
+          ? ` (${body.wwwAuthenticate})`
+          : ''
+        return `Microsoft Fabric rejected the bearer token (401 Unauthorized)${authHint}. Provide a valid delegated Microsoft Entra ID user token for Power BI / Fabric in the "Direct Bearer Access Token" field above.`
       }
       if (body.details) {
         return `${error.message} Details: ${
@@ -677,13 +685,24 @@ function FabricPage() {
     }
   }, [orgId, loadStatus, loadSavedConfig])
 
-  // Only auto-sync tools if the server already has a default token configured
+  // Only auto-sync tools if a token override is provided or if non-delegated auth is configured
   useEffect(() => {
-    if (status?.hasDefaultToken && status.organizationId === orgId) {
+    const hasOverride = Boolean(sanitizeTokenInput(accessTokenOverride))
+    const canAutoSync =
+      status?.organizationId === orgId &&
+      (hasOverride ||
+        (status.hasDefaultToken && !status.requiresDelegatedUserToken))
+
+    if (canAutoSync) {
       void syncTools()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status?.hasDefaultToken, status?.organizationId, orgId])
+  }, [
+    status?.hasDefaultToken,
+    status?.requiresDelegatedUserToken,
+    status?.organizationId,
+    orgId,
+  ])
 
   const filteredTools = useMemo(() => {
     const query = toolFilter.trim().toLowerCase()
@@ -839,8 +858,8 @@ function FabricPage() {
   }
 
   const hasAuthContextAvailable =
-    Boolean(status?.hasDefaultToken) ||
     Boolean(sanitizeTokenInput(accessTokenOverride)) ||
+    Boolean(status?.hasDefaultToken) ||
     Boolean(defaultWorkspaceId.trim())
 
   const fieldClass =
@@ -934,15 +953,17 @@ function FabricPage() {
                 Auth &amp; Config Source
               </dt>
               <dd className="mt-1 text-sm font-medium">
-                {status.hasDefaultToken
-                  ? `Ready (${
-                      status.hasServicePrincipal
-                        ? 'OAuth2 Service Principal'
-                        : 'Static Token'
-                    } · ${status.configSource ?? 'environment'})`
-                  : hasAuthContextAvailable
-                    ? 'Ready (Tenant / Session Context)'
-                    : 'Not configured (Save tenant settings below)'}
+                {status.requiresDelegatedUserToken
+                  ? `Delegated User Token Required (${status.configSource ?? 'environment'})`
+                  : status.hasDefaultToken
+                    ? `Ready (${
+                        status.hasServicePrincipal
+                          ? 'OAuth2 Service Principal'
+                          : 'Static Token'
+                      } · ${status.configSource ?? 'environment'})`
+                    : hasAuthContextAvailable
+                      ? 'Ready (Tenant / Session Context)'
+                      : 'Not configured (Save tenant settings below)'}
               </dd>
             </div>
 
@@ -1087,9 +1108,12 @@ function FabricPage() {
 
               {!toolsLoading && !toolsError && filteredTools.length === 0 && (
                 <p className="py-6 text-center text-sm text-neutral-500">
-                  {hasAuthContextAvailable
-                    ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
-                    : 'Save tenant Power BI settings above or enter a bearer token and click "Sync MCP tools".'}
+                  {status?.requiresDelegatedUserToken &&
+                  !sanitizeTokenInput(accessTokenOverride)
+                    ? 'Paste a valid delegated Microsoft Entra ID user token above and click "Sync MCP tools".'
+                    : hasAuthContextAvailable
+                      ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
+                      : 'Save tenant Power BI settings above or enter a bearer token and click "Sync MCP tools".'}
                 </p>
               )}
 

@@ -25,6 +25,7 @@ const API_PREFIX = '/api/v1'
 
 const LIMITS = {
   question: 4000,
+  sessionTitle: 200,
   semanticModelId: 120,
   model: 120,
   method: 120,
@@ -64,7 +65,38 @@ type TmdlSourceReference = {
   matchedObjects: string[]
 }
 
+type ChatSessionSummary = {
+  id: string
+  organizationId: string
+  userId: string | null
+  semanticModelId: string | null
+  title: string
+  isPinned: boolean
+  messageCount: number
+  createdAt: string
+  updatedAt: string
+}
+
+type StoredChatMessageView = {
+  id: string
+  sessionId: string
+  organizationId: string
+  role: 'user' | 'assistant' | 'system'
+  content: string
+  providerUsed: string | null
+  modelUsed: string | null
+  sources: TmdlSourceReference[]
+  createdAt: string
+}
+
+type ChatSessionDetail = ChatSessionSummary & {
+  messages: StoredChatMessageView[]
+}
+
 type TmdlChatResponse = {
+  sessionId: string | null
+  userMessageId: string | null
+  assistantMessageId: string | null
   organizationId: string
   question: string
   providerUsed: 'gemini' | 'claude' | 'openai' | 'local-context'
@@ -79,8 +111,8 @@ type ConversationTurn = {
   role: 'user' | 'assistant'
   content: string
   timestampUtc: string
-  providerUsed?: TmdlChatResponse['providerUsed']
-  modelUsed?: string
+  providerUsed?: string | null
+  modelUsed?: string | null
   sources?: TmdlSourceReference[]
 }
 
@@ -361,6 +393,19 @@ function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
 
+function formatRelativeDate(isoDate: string): string {
+  const parsed = new Date(isoDate)
+  if (Number.isNaN(parsed.getTime())) {
+    return ''
+  }
+  return parsed.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 /* -------------------------------------------------------------------------- */
 /* Chat Page                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -382,6 +427,19 @@ function ChatPage() {
   const [documents, setDocuments] = useState<TmdlDocumentSummary[]>([])
   const [loadingDocs, setLoadingDocs] = useState(true)
 
+  // Stored conversation history (sessions)
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([])
+  const [loadingSessions, setLoadingSessions] = useState(true)
+  const [onlyMySessions, setOnlyMySessions] = useState(false)
+  const [sessionSearch, setSessionSearch] = useState('')
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  const [loadingTranscript, setLoadingTranscript] = useState(false)
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const [mutatingSessionId, setMutatingSessionId] = useState<string | null>(
+    null,
+  )
+
   // Chat state
   const [question, setQuestion] = useState('')
   const [messages, setMessages] = useState<ConversationTurn[]>([])
@@ -390,6 +448,8 @@ function ChatPage() {
   const [toast, setToast] = useState<string | null>(null)
 
   const docsRequestId = useRef(0)
+  const sessionsRequestId = useRef(0)
+  const sessionDetailRequestId = useRef(0)
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
 
   const fetchDocuments = useCallback(async () => {
@@ -410,7 +470,6 @@ function ChatPage() {
       if (currentRequest !== docsRequestId.current) {
         return
       }
-      // Keep chat usable even if document list endpoint is unavailable
       setDocuments([])
     } finally {
       if (currentRequest === docsRequestId.current) {
@@ -419,12 +478,107 @@ function ChatPage() {
     }
   }, [orgId])
 
+  const fetchSessions = useCallback(async () => {
+    const currentRequest = ++sessionsRequestId.current
+    setLoadingSessions(true)
+
+    try {
+      const params = new URLSearchParams()
+      if (onlyMySessions) {
+        params.set('mine', 'true')
+      }
+      if (semanticModelId.trim()) {
+        params.set('semanticModelId', semanticModelId.trim())
+      }
+      params.set('limit', '50')
+
+      const queryString = params.toString()
+      const data = await request<{ items?: ChatSessionSummary[] }>(
+        `/organizations/${encodeURIComponent(orgId)}/chat/sessions${
+          queryString ? `?${queryString}` : ''
+        }`,
+      )
+
+      if (currentRequest !== sessionsRequestId.current) {
+        return
+      }
+      setSessions(Array.isArray(data?.items) ? data.items : [])
+    } catch {
+      if (currentRequest !== sessionsRequestId.current) {
+        return
+      }
+      setSessions([])
+    } finally {
+      if (currentRequest === sessionsRequestId.current) {
+        setLoadingSessions(false)
+      }
+    }
+  }, [orgId, onlyMySessions, semanticModelId])
+
+  const loadSessionDetail = useCallback(
+    async (sessionId: string) => {
+      const currentRequest = ++sessionDetailRequestId.current
+      setLoadingTranscript(true)
+      setErrorMessage(null)
+      setActiveSessionId(sessionId)
+
+      try {
+        const detail = await request<ChatSessionDetail>(
+          `/organizations/${encodeURIComponent(orgId)}/chat/sessions/${encodeURIComponent(sessionId)}`,
+        )
+
+        if (currentRequest !== sessionDetailRequestId.current) {
+          return
+        }
+
+        const turns: ConversationTurn[] = detail.messages
+          .filter(
+            (msg): msg is StoredChatMessageView & {
+              role: 'user' | 'assistant'
+            } => msg.role === 'user' || msg.role === 'assistant',
+          )
+          .map((msg) => ({
+            id: msg.id,
+            role: msg.role,
+            content: msg.content,
+            timestampUtc: msg.createdAt,
+            providerUsed: msg.providerUsed,
+            modelUsed: msg.modelUsed,
+            sources: msg.sources,
+          }))
+
+        setMessages(turns)
+      } catch (error) {
+        if (currentRequest !== sessionDetailRequestId.current) {
+          return
+        }
+        if (isApiError(error)) {
+          setErrorMessage(error.message)
+        } else {
+          setErrorMessage('Unable to load the selected conversation history.')
+        }
+      } finally {
+        if (currentRequest === sessionDetailRequestId.current) {
+          setLoadingTranscript(false)
+        }
+      }
+    },
+    [orgId],
+  )
+
   useEffect(() => {
     void fetchDocuments()
     return () => {
       docsRequestId.current += 1
     }
   }, [fetchDocuments])
+
+  useEffect(() => {
+    void fetchSessions()
+    return () => {
+      sessionsRequestId.current += 1
+    }
+  }, [fetchSessions])
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -449,12 +603,153 @@ function ChatPage() {
     return documents.filter((doc) => doc.status === statusFilter)
   }, [documents, statusFilter])
 
+  const filteredSessions = useMemo(() => {
+    const query = sessionSearch.trim().toLowerCase()
+    if (!query) {
+      return sessions
+    }
+    return sessions.filter((session) =>
+      session.title.toLowerCase().includes(query),
+    )
+  }, [sessions, sessionSearch])
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
+  )
+
   const toggleDocumentScope = (docId: string) => {
     setSelectedDocIds((prev) =>
       prev.includes(docId)
         ? prev.filter((id) => id !== docId)
         : [...prev, docId],
     )
+  }
+
+  const startNewConversation = () => {
+    sessionDetailRequestId.current += 1
+    setActiveSessionId(null)
+    setMessages([])
+    setQuestion('')
+    setErrorMessage(null)
+    setEditingSessionId(null)
+  }
+
+  const handleTogglePinSession = async (session: ChatSessionSummary) => {
+    if (mutatingSessionId) {
+      return
+    }
+    setMutatingSessionId(session.id)
+    setErrorMessage(null)
+
+    try {
+      const updated = await request<ChatSessionSummary>(
+        `/organizations/${encodeURIComponent(orgId)}/chat/sessions/${encodeURIComponent(session.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ isPinned: !session.isPinned }),
+        },
+      )
+
+      setSessions((prev) => {
+        const next = prev.map((item) =>
+          item.id === updated.id ? updated : item,
+        )
+        return [...next].sort((a, b) => {
+          if (a.isPinned !== b.isPinned) {
+            return a.isPinned ? -1 : 1
+          }
+          return (
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+          )
+        })
+      })
+      setToast(
+        updated.isPinned
+          ? 'Conversation pinned.'
+          : 'Conversation unpinned.',
+      )
+    } catch (error) {
+      if (isApiError(error)) {
+        setErrorMessage(error.message)
+      } else {
+        setErrorMessage('Unable to update conversation pin status.')
+      }
+    } finally {
+      setMutatingSessionId(null)
+    }
+  }
+
+  const startEditingSessionTitle = (session: ChatSessionSummary) => {
+    setEditingSessionId(session.id)
+    setEditingTitle(session.title)
+  }
+
+  const handleSaveSessionTitle = async (sessionId: string) => {
+    const trimmed = editingTitle.trim()
+    if (!trimmed || mutatingSessionId) {
+      setEditingSessionId(null)
+      return
+    }
+
+    setMutatingSessionId(sessionId)
+    setErrorMessage(null)
+
+    try {
+      const updated = await request<ChatSessionSummary>(
+        `/organizations/${encodeURIComponent(orgId)}/chat/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ title: trimmed }),
+        },
+      )
+
+      setSessions((prev) =>
+        prev.map((item) => (item.id === updated.id ? updated : item)),
+      )
+      setEditingSessionId(null)
+      setToast('Conversation renamed.')
+    } catch (error) {
+      if (isApiError(error)) {
+        setErrorMessage(error.message)
+      } else {
+        setErrorMessage('Unable to rename conversation.')
+      }
+    } finally {
+      setMutatingSessionId(null)
+    }
+  }
+
+  const handleDeleteSession = async (sessionId: string) => {
+    if (mutatingSessionId) {
+      return
+    }
+
+    setMutatingSessionId(sessionId)
+    setErrorMessage(null)
+
+    try {
+      await request<void>(
+        `/organizations/${encodeURIComponent(orgId)}/chat/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: 'DELETE',
+        },
+      )
+
+      setSessions((prev) => prev.filter((item) => item.id !== sessionId))
+      if (activeSessionId === sessionId) {
+        startNewConversation()
+      }
+      setToast('Conversation deleted.')
+    } catch (error) {
+      if (isApiError(error)) {
+        setErrorMessage(error.message)
+      } else {
+        setErrorMessage('Unable to delete conversation.')
+      }
+    } finally {
+      setMutatingSessionId(null)
+    }
   }
 
   const sendQuestion = async (rawText: string) => {
@@ -490,6 +785,8 @@ function ChatPage() {
             provider,
             status: statusFilter,
             maxContextDocs,
+            persist: true,
+            ...(activeSessionId ? { sessionId: activeSessionId } : {}),
             ...(modelOverride.trim() ? { model: modelOverride.trim() } : {}),
             ...(semanticModelId.trim()
               ? { semanticModelId: semanticModelId.trim() }
@@ -502,8 +799,12 @@ function ChatPage() {
         },
       )
 
+      if (response.sessionId) {
+        setActiveSessionId(response.sessionId)
+      }
+
       const assistantTurn: ConversationTurn = {
-        id: `assistant-${Date.now()}`,
+        id: response.assistantMessageId ?? `assistant-${Date.now()}`,
         role: 'assistant',
         content: response.answer,
         timestampUtc: response.generatedAtUtc,
@@ -512,7 +813,21 @@ function ChatPage() {
         sources: response.sources,
       }
 
-      setMessages((prev) => [...prev, assistantTurn])
+      setMessages((prev) => {
+        const updated = [...prev]
+        if (response.userMessageId && updated.length > 0) {
+          const lastIdx = updated.length - 1
+          if (updated[lastIdx].id === userTurn.id) {
+            updated[lastIdx] = {
+              ...updated[lastIdx],
+              id: response.userMessageId,
+            }
+          }
+        }
+        return [...updated, assistantTurn]
+      })
+
+      void fetchSessions()
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
@@ -544,7 +859,7 @@ function ChatPage() {
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
   return (
-    <main className="mx-auto max-w-6xl space-y-6 p-6">
+    <main className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">TMDL Semantic Model AI Chat</h1>
@@ -555,7 +870,22 @@ function ChatPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={startNewConversation}
+            className="rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500"
+          >
+            + New Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => void fetchSessions()}
+            disabled={loadingSessions}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          >
+            {loadingSessions ? 'Loading History...' : 'Refresh History'}
+          </button>
           <button
             type="button"
             onClick={() => void fetchDocuments()}
@@ -564,15 +894,6 @@ function ChatPage() {
           >
             {loadingDocs ? 'Loading TMDLs...' : 'Refresh TMDLs'}
           </button>
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setMessages([])}
-              className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
-            >
-              Clear Conversation
-            </button>
-          )}
         </div>
       </header>
 
@@ -586,8 +907,162 @@ function ChatPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Context & AI Settings Sidebar */}
+        {/* Conversation History & Context Sidebar */}
         <aside className="space-y-4 lg:col-span-4">
+          {/* Stored Conversations History */}
+          <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+                Saved Conversations ({sessions.length})
+              </h2>
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                <input
+                  type="checkbox"
+                  checked={onlyMySessions}
+                  onChange={(e) => setOnlyMySessions(e.target.checked)}
+                />
+                <span>Mine only</span>
+              </label>
+            </div>
+
+            <input
+              type="search"
+              value={sessionSearch}
+              onChange={(e) => setSessionSearch(e.target.value)}
+              placeholder="Search saved conversations..."
+              className={fieldClass}
+            />
+
+            {loadingSessions ? (
+              <p className="text-xs text-neutral-500">
+                Loading stored conversations...
+              </p>
+            ) : filteredSessions.length === 0 ? (
+              <p className="text-xs text-neutral-500">
+                {sessions.length === 0
+                  ? 'No stored conversations yet. Ask a question to create one.'
+                  : 'No conversations match your search.'}
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-1.5 overflow-auto pr-1">
+                {filteredSessions.map((session) => {
+                  const isActive = session.id === activeSessionId
+                  const isEditing = editingSessionId === session.id
+                  const isBusy = mutatingSessionId === session.id
+
+                  return (
+                    <li
+                      key={session.id}
+                      className={`rounded-md border p-2.5 text-xs transition ${
+                        isActive
+                          ? 'border-blue-500 bg-blue-50/70 dark:border-blue-500 dark:bg-blue-950/30'
+                          : 'border-neutral-200 hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900/60'
+                      }`}
+                    >
+                      {isEditing ? (
+                        <div className="space-y-2">
+                          <input
+                            value={editingTitle}
+                            maxLength={LIMITS.sessionTitle}
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                void handleSaveSessionTitle(session.id)
+                              } else if (e.key === 'Escape') {
+                                setEditingSessionId(null)
+                              }
+                            }}
+                            className={fieldClass}
+                            autoFocus
+                          />
+                          <div className="flex justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingSessionId(null)}
+                              className="rounded border border-neutral-300 px-2 py-0.5 text-[11px] dark:border-neutral-700"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy || !editingTitle.trim()}
+                              onClick={() =>
+                                void handleSaveSessionTitle(session.id)
+                              }
+                              className="rounded bg-blue-600 px-2 py-0.5 text-[11px] text-white hover:bg-blue-500 disabled:opacity-50"
+                            >
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void loadSessionDetail(session.id)}
+                            className="block w-full text-left"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <span className="line-clamp-2 font-medium text-neutral-900 dark:text-neutral-100">
+                                {session.isPinned ? '📌 ' : ''}
+                                {session.title}
+                              </span>
+                            </div>
+                            <span className="mt-1 block text-[11px] text-neutral-500">
+                              {session.messageCount}{' '}
+                              {session.messageCount === 1
+                                ? 'message'
+                                : 'messages'}{' '}
+                              · {formatRelativeDate(session.updatedAt)}
+                            </span>
+                          </button>
+
+                          <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleTogglePinSession(session)
+                              }
+                              title={
+                                session.isPinned
+                                  ? 'Unpin conversation'
+                                  : 'Pin conversation'
+                              }
+                              className="rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                            >
+                              {session.isPinned ? 'Unpin' : 'Pin'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => startEditingSessionTitle(session)}
+                              className="rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                            >
+                              Rename
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void handleDeleteSession(session.id)
+                              }
+                              className="rounded border border-red-300 px-1.5 py-0.5 text-[10px] text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/50"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+
+          {/* AI Provider & Model */}
           <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
               AI Provider & Model
@@ -668,6 +1143,7 @@ function ChatPage() {
             </label>
           </section>
 
+          {/* TMDL Document Scope */}
           <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
@@ -691,7 +1167,7 @@ function ChatPage() {
                   : 'No TMDL files found for this filter.'}
               </p>
             ) : (
-              <ul className="max-h-64 space-y-1.5 overflow-auto pr-1">
+              <ul className="max-h-56 space-y-1.5 overflow-auto pr-1">
                 {filteredDocuments.map((doc) => {
                   const checked = selectedDocIds.includes(doc.id)
                   return (
@@ -723,15 +1199,48 @@ function ChatPage() {
 
         {/* Main Chat Transcript & Composer */}
         <section className="flex min-h-136 flex-col justify-between rounded-lg border border-neutral-200 p-4 dark:border-neutral-800 lg:col-span-8">
+          {/* Active Session Banner */}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2.5 text-xs dark:border-neutral-800">
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-neutral-700 dark:text-neutral-200">
+                {activeSession
+                  ? activeSession.title
+                  : activeSessionId
+                    ? 'Stored Conversation'
+                    : 'New Conversation'}
+              </span>
+              {activeSessionId && (
+                <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500 dark:bg-neutral-900">
+                  Saved
+                </span>
+              )}
+            </div>
+
+            {activeSessionId && (
+              <button
+                type="button"
+                onClick={startNewConversation}
+                className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+              >
+                Start Fresh Thread
+              </button>
+            )}
+          </div>
+
           <div className="flex-1 space-y-4 overflow-y-auto pr-1">
-            {messages.length === 0 ? (
+            {loadingTranscript ? (
+              <div className="py-12 text-center text-xs text-neutral-500">
+                Loading conversation messages...
+              </div>
+            ) : messages.length === 0 ? (
               <div className="space-y-4 py-8 text-center">
                 <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
                   Start asking questions about your TMDL semantic model
                 </p>
                 <p className="mx-auto max-w-md text-xs text-neutral-500">
                   Your question will be grounded in your organization&apos;s
-                  uploaded TMDL files and registered business glossary terms.
+                  uploaded TMDL files and registered business glossary terms,
+                  and automatically saved to your conversation history.
                 </p>
 
                 <div className="mx-auto grid max-w-xl grid-cols-1 gap-2 pt-2 text-left sm:grid-cols-2">

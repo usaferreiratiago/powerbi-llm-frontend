@@ -33,20 +33,20 @@ export const Route = createFileRoute("/orgs/$orgId")({
 function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) {
   const role = useOrgRole(orgId);
   const items = [
-    { to: "/orgs/$orgId" as const, label: "Overview", icon: LayoutDashboard, exact: true },
-    { to: "/orgs/$orgId/models" as const, label: "Semantic models", icon: Boxes },
-    { to: "/orgs/$orgId/glossary" as const, label: "Glossary", icon: BookOpen },
-    { to: "/orgs/$orgId/members" as const, label: "Members", icon: Users },
-    { to: "/orgs/$orgId/fabric" as const, label: "Fabric", icon: CpuAi },
-    { to: "/orgs/$orgId/measures" as const, label: "Measures", icon: SigmaIcon },
-    { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
-    { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
-    { to: "/orgs/$orgId/okta" as const, label: "Okta", icon: BoxesLinked },
-    { to: "/orgs/$orgId/vpn" as const, label: "Vpn", icon: BoxesLinked },
+    { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },
     { to: "/orgs/$orgId/appregistration" as const, label: "App Registration", icon: BoxesLinked },
     { to: "/orgs/$orgId/chat" as const, label: "Chat", icon: MessageSquare },
+    { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
     { to: "/orgs/$orgId/dashboard" as const, label: "Dashboard", icon: SquareKanbanPlus },
-    { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },
+    { to: "/orgs/$orgId/fabric" as const, label: "Fabric", icon: CpuAi },
+    { to: "/orgs/$orgId/glossary" as const, label: "Glossary", icon: BookOpen },
+    { to: "/orgs/$orgId/measures" as const, label: "Measures", icon: SigmaIcon },
+    { to: "/orgs/$orgId/members" as const, label: "Members", icon: Users },
+    { to: "/orgs/$orgId/models" as const, label: "Semantic models", icon: Boxes },
+    { to: "/orgs/$orgId/okta" as const, label: "Okta", icon: BoxesLinked },
+    { to: "/orgs/$orgId" as const, label: "Overview", icon: LayoutDashboard, exact: true },
+    { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
+    { to: "/orgs/$orgId/vpn" as const, label: "Vpn", icon: BoxesLinked },
     ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),
   ];
   return (

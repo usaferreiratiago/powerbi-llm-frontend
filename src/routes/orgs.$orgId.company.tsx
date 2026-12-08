@@ -877,9 +877,9 @@ function CompanyPage() {
           {/* Live Brand Preview Card */}
           <section
             aria-label="Company brand preview"
-            className="flex flex-wrap items-center gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+            className="flex flex-wrap items-center gap-6 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
           >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-neutral-200 bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800">
+            <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 p-2 sm:h-32 sm:w-32 dark:border-neutral-700 dark:bg-neutral-800">
               {showImagePreview ? (
                 <img
                   src={trimmedLogoPreview}
@@ -888,18 +888,18 @@ function CompanyPage() {
                   className="h-full w-full object-contain"
                 />
               ) : (
-                <span className="text-lg font-semibold text-neutral-600 dark:text-neutral-300">
+                <span className="text-2xl font-semibold text-neutral-600 dark:text-neutral-300">
                   {getInitials(form.name)}
                 </span>
               )}
             </div>
 
             <div className="min-w-0 flex-1">
-              <h2 className="truncate text-lg font-semibold">
+              <h2 className="truncate text-xl font-semibold">
                 {form.name.trim() || 'Company Name'}
               </h2>
 
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
                 {form.legalName.trim() && <span>{form.legalName.trim()}</span>}
                 {form.industry.trim() && (
                   <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
@@ -1128,7 +1128,8 @@ function CompanyPage() {
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"> 
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {saving ? 'Saving...' : 'Save company profile'}
                 </button>
               </div>

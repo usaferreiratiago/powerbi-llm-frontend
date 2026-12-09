@@ -920,7 +920,7 @@ function UserPage() {
             <button
               type="button"
               onClick={() => setShowCreateForm((prev) => !prev)}
-              className="rounded-md bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-500"
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               {showCreateForm ? 'Close New User' : '+ Add User'}
             </button>
@@ -1408,7 +1408,7 @@ function UserPage() {
                       <button
                         type="submit"
                         disabled={saving}
-                        className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-500 disabled:opacity-50"
+                        className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         {saving ? 'Saving...' : 'Save profile'}
                       </button>

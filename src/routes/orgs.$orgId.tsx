@@ -46,6 +46,7 @@ function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) 
     { to: "/orgs/$orgId/okta" as const, label: "Okta", icon: BoxesLinked },
     { to: "/orgs/$orgId" as const, label: "Overview", icon: LayoutDashboard, exact: true },
     { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
+    { to: "/orgs/$orgId/user" as const, label: "User", icon: Users },
     { to: "/orgs/$orgId/vpn" as const, label: "Vpn", icon: BoxesLinked },
     ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),
   ];

@@ -183,7 +183,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
-  '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute  
+  '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
   '/orgs/$orgId/models/$modelId': typeof OrgsOrgIdModelsModelIdRoute
@@ -206,6 +206,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/user'
     | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/'
     | '/orgs/$orgId/models/$modelId'
@@ -225,6 +226,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/user'
     | '/orgs/$orgId/vpn'
     | '/orgs/$orgId'
     | '/orgs/$orgId/models/$modelId'
@@ -408,6 +410,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
   OrgsOrgIdTmdlRoute: typeof OrgsOrgIdTmdlRoute
+  OrgsOrgIdUserRoute: typeof OrgsOrgIdUserRoute
   OrgsOrgIdVpnRoute: typeof OrgsOrgIdVpnRoute
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
   OrgsOrgIdModelsModelIdRoute: typeof OrgsOrgIdModelsModelIdRoute
@@ -427,6 +430,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
   OrgsOrgIdTmdlRoute: OrgsOrgIdTmdlRoute,
+  OrgsOrgIdUserRoute: OrgsOrgIdUserRoute,
   OrgsOrgIdVpnRoute: OrgsOrgIdVpnRoute,
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,
   OrgsOrgIdModelsModelIdRoute: OrgsOrgIdModelsModelIdRoute,

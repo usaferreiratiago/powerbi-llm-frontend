@@ -15,10 +15,57 @@ export interface Me {
   id: string;
   email: string;
   name: string;
+  avatarUrl?: string | null;
+  jobTitle?: string | null;
+  phone?: string | null;
   memberships: {
     role: Role;
     organization: Pick<Organization, "id" | "name" | "slug">;
   }[];
+}
+
+export interface UserMembership {
+  id: string;
+  organizationId: string;
+  organizationName: string;
+  organizationSlug: string;
+  role: Role;
+  createdAt: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  jobTitle: string | null;
+  phone: string | null;
+  isActive: boolean;
+  hasPassword?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  memberships?: UserMembership[];
+}
+
+export interface CreateUserInput {
+  name: string;
+  email: string;
+  jobTitle?: string | null;
+  phone?: string | null;
+  password?: string;
+  avatarUrl?: string | null;
+  organizationId?: string;
+  role?: Role;
+  isActive?: boolean;
+}
+
+export interface UpdateUserInput {
+  name?: string;
+  email?: string;
+  jobTitle?: string | null;
+  phone?: string | null;
+  avatarUrl?: string | null;
+  isActive?: boolean;
 }
 
 export interface Member {
@@ -189,14 +236,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const headers: Record<string, string> = { Accept: "application/json" };
   const token = session.getToken();
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined && !(body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
 
   let res: Response;
   try {
     res = await fetch(`${session.getApiUrl()}${path}`, {
       method,
       headers,
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined
+        ? { body: body instanceof FormData ? body : JSON.stringify(body) }
+        : {}),
     });
   } catch {
     throw new ApiError(0, "Can't reach the API. Check the server address and that CORS allows this site.");
@@ -225,6 +276,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const o = (orgId: string) => `/api/v1/organizations/${orgId}`;
 const m = (orgId: string, modelId: string) => `${o(orgId)}/semantic-models/${modelId}`;
 const f = (orgId: string) => `${o(orgId)}/fabric`;
+const u = () => `/api/v1/users`;
 
 export const api = {
   health: () => fetch(`${session.getApiUrl()}/health/ready`).then((r) => r.ok),
@@ -239,6 +291,42 @@ export const api = {
   microsoftLoginUrl: () =>
     request<MicrosoftLoginUrlResponse>("GET", "/api/v1/auth/microsoft/login"),
   me: () => request<Me>("GET", "/api/v1/auth/me"),
+  myUserProfile: () => request<UserProfile>("GET", `${u()}/me`),
+  updateMyUserProfile: (b: UpdateUserInput) =>
+    request<UserProfile>("PATCH", `${u()}/me`, b),
+  uploadMyAvatar: (file: File) => {
+    const formData = new FormData();
+    formData.append("file", file);
+    return request<UserProfile>("POST", `${u()}/me/avatar/upload`, formData);
+  },
+  removeMyAvatar: () => request<UserProfile>("DELETE", `${u()}/me/avatar`),
+  users: (params?: {
+    organizationId?: string;
+    role?: Role;
+    search?: string;
+    isActive?: boolean;
+    page?: number;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.organizationId) qs.set("organizationId", params.organizationId);
+    if (params?.role) qs.set("role", params.role);
+    if (params?.search) qs.set("search", params.search);
+    if (typeof params?.isActive === "boolean") qs.set("isActive", String(params.isActive));
+    if (params?.page) qs.set("page", String(params.page));
+    if (params?.limit) qs.set("limit", String(params.limit));
+    const query = qs.toString();
+    return request<Paginated<UserProfile>>("GET", `${u()}${query ? `?${query}` : ""}`);
+  },
+  createUser: (b: CreateUserInput) => request<UserProfile>("POST", u(), b),
+  updateUser: (userId: string, b: UpdateUserInput) =>
+    request<UserProfile>("PATCH", `${u()}/${encodeURIComponent(userId)}`, b),
+  assignUserRole: (userId: string, b: { organizationId: string; role: Role }) =>
+    request<UserProfile>("PUT", `${u()}/${encodeURIComponent(userId)}/memberships`, b),
+  changeUserPassword: (
+    userId: string,
+    b: { currentPassword?: string; newPassword: string },
+  ) => request<{ success: true }>("PATCH", `${u()}/${encodeURIComponent(userId)}/password`, b),
   org: (orgId: string) => request<Organization>("GET", o(orgId)),
   members: (orgId: string) => request<Member[]>("GET", `${o(orgId)}/members`),
   addMember: (orgId: string, b: { email: string; role: Exclude<Role, "OWNER"> }) =>
@@ -289,6 +377,7 @@ export const api = {
 
 export const qk = {
   me: ["me"] as const,
+  users: (orgId: string) => ["org", orgId, "users"] as const,
   org: (id: string) => ["org", id] as const,
   members: (id: string) => ["org", id, "members"] as const,
   models: (id: string, page: number) => ["org", id, "models", page] as const,

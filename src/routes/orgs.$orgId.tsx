@@ -1,12 +1,45 @@
-import { createFileRoute, Link, Outlet, redirect, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  Outlet,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookOpen, Boxes, ChevronsUpDown, History, LayoutDashboard, LogOut, Menu, Users, SigmaIcon, CpuAi, BuildingComplex, SquareKanbanPlus, MessageSquare, BoxesLinked } from "lucide-react";
+import {
+  BookOpen,
+  Boxes,
+  BoxesLinked,
+  BuildingComplex,
+  ChevronsUpDown,
+  CpuAi,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  SigmaIcon,
+  SquareKanbanPlus,
+  UserCog,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
+import type { ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Logo, RoleBadge } from "@/components/app/bits";
 import { can, session } from "@/lib/api";
 import { meQuery, useOrgRole } from "@/lib/use-org";
@@ -19,9 +52,15 @@ export const Route = createFileRoute("/orgs/$orgId")({
   head: () => ({
     meta: [
       { title: "Workspace — Ledger" },
-      { name: "description", content: "Govern semantic models, measures and glossary." },
+      {
+        name: "description",
+        content: "Govern semantic models, measures and glossary.",
+      },
       { property: "og:title", content: "Workspace — Ledger" },
-      { property: "og:description", content: "Govern semantic models, measures and glossary." },
+      {
+        property: "og:description",
+        content: "Govern semantic models, measures and glossary.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "robots", content: "noindex" },
@@ -30,50 +69,96 @@ export const Route = createFileRoute("/orgs/$orgId")({
   component: OrgLayout,
 });
 
-function Nav({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) {
+type NavItem = {
+  to: string;
+  label: string;
+  icon: ComponentType<{ className?: string }>;
+  exact?: boolean;
+};
+
+function Nav({
+  orgId,
+  onNavigate,
+}: {
+  orgId: string;
+  onNavigate?: () => void;
+}) {
   const role = useOrgRole(orgId);
-  const items = [
-    { to: "/orgs/$orgId/ai" as const, label: "Ai", icon: CpuAi },
-    { to: "/orgs/$orgId/appregistration" as const, label: "App Registration", icon: BoxesLinked },
-    { to: "/orgs/$orgId/chat" as const, label: "Chat", icon: MessageSquare },
-    { to: "/orgs/$orgId/company" as const, label: "Company", icon: BuildingComplex },
-    { to: "/orgs/$orgId/dashboard" as const, label: "Dashboard", icon: SquareKanbanPlus },
-    { to: "/orgs/$orgId/fabric" as const, label: "Fabric", icon: CpuAi },
-    { to: "/orgs/$orgId/glossary" as const, label: "Glossary", icon: BookOpen },
-    { to: "/orgs/$orgId/measures" as const, label: "Measures", icon: SigmaIcon },
-    { to: "/orgs/$orgId/members" as const, label: "Members", icon: Users },
-    { to: "/orgs/$orgId/models" as const, label: "Semantic models", icon: Boxes },
-    { to: "/orgs/$orgId/okta" as const, label: "Okta", icon: BoxesLinked },
-    { to: "/orgs/$orgId" as const, label: "Overview", icon: LayoutDashboard, exact: true },
-    { to: "/orgs/$orgId/tmdl" as const, label: "Tmdl", icon: BookOpen },
-    { to: "/orgs/$orgId/user" as const, label: "User", icon: Users },
-    { to: "/orgs/$orgId/vpn" as const, label: "Vpn", icon: BoxesLinked },
-    ...(can(role, "ADMIN") ? [{ to: "/orgs/$orgId/audit" as const, label: "Audit log", icon: History }] : []),
+
+  const items: NavItem[] = [
+    { to: "/orgs/$orgId/ai", label: "AI", icon: CpuAi },
+    {
+      to: "/orgs/$orgId/appregistration",
+      label: "App Registration",
+      icon: BoxesLinked,
+    },
+    { to: "/orgs/$orgId/chat", label: "Chat", icon: MessageSquare },
+    { to: "/orgs/$orgId/company", label: "Company", icon: BuildingComplex },
+    {
+      to: "/orgs/$orgId/dashboard",
+      label: "Dashboard",
+      icon: SquareKanbanPlus,
+    },
+    { to: "/orgs/$orgId/fabric", label: "Fabric", icon: CpuAi },
+    { to: "/orgs/$orgId/glossary", label: "Glossary", icon: BookOpen },
+    { to: "/orgs/$orgId/measures", label: "Measures", icon: SigmaIcon },
+    { to: "/orgs/$orgId/members", label: "Members", icon: Users },
+    { to: "/orgs/$orgId/models", label: "Semantic models", icon: Boxes },
+    { to: "/orgs/$orgId/okta", label: "Okta", icon: BoxesLinked },
+    {
+      to: "/orgs/$orgId",
+      label: "Overview",
+      icon: LayoutDashboard,
+      exact: true,
+    },
+    { to: "/orgs/$orgId/tmdl", label: "TMDL", icon: BookOpen },
+    { to: "/orgs/$orgId/user", label: "User", icon: UserCog },
+    { to: "/orgs/$orgId/vpn", label: "VPN", icon: BoxesLinked },
+    ...(can(role, "ADMIN")
+      ? [{ to: "/orgs/$orgId/audit", label: "Audit log", icon: History }]
+      : []),
   ];
+
   return (
     <nav className="space-y-1">
-      {items.map((i) => (
+      {items.map((item) => (
         <Link
-          key={i.to}
-          to={i.to}
-          params={{ orgId }}
+          key={item.to}
+          to={item.to as never}
+          params={{ orgId } as never}
           onClick={onNavigate}
-          activeOptions={{ exact: !!("exact" in i && i.exact) }}
+          activeOptions={{ exact: Boolean(item.exact) }}
           className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-sidebar-foreground/75 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[status=active]:bg-sidebar-accent data-[status=active]:text-sidebar-accent-foreground"
         >
-          <i.icon className="size-4" />{i.label}
+          <item.icon className="size-4" />
+          {item.label}
         </Link>
       ))}
     </nav>
   );
 }
 
-function SidebarBody({ orgId, onNavigate }: { orgId: string; onNavigate?: () => void }) {
+function SidebarBody({
+  orgId,
+  onNavigate,
+}: {
+  orgId: string;
+  onNavigate?: () => void;
+}) {
   const { data: me } = useQuery(meQuery);
   const navigate = useNavigate();
   const qc = useQueryClient();
   const current = me?.memberships.find((m) => m.organization.id === orgId);
-  const signOut = () => { session.clear(); qc.clear(); navigate({ to: "/" }); };
+  const avatarUrl =
+    me && "avatarUrl" in me && typeof me.avatarUrl === "string"
+      ? me.avatarUrl.trim()
+      : "";
+
+  const signOut = () => {
+    session.clear();
+    qc.clear();
+    navigate({ to: "/" });
+  };
 
   return (
     <div className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
@@ -81,36 +166,81 @@ function SidebarBody({ orgId, onNavigate }: { orgId: string; onNavigate?: () => 
       <DropdownMenu>
         <DropdownMenuTrigger className="flex w-full items-center justify-between rounded-md border border-sidebar-border px-3 py-2 text-left text-sm hover:bg-sidebar-accent">
           <span className="min-w-0">
-            <span className="block truncate font-medium text-sidebar-accent-foreground">{current?.organization.name ?? "…"}</span>
-            <span className="block font-mono text-[10px] uppercase tracking-wider text-sidebar-foreground/60">{current?.role}</span>
+            <span className="block truncate font-medium text-sidebar-accent-foreground">
+              {current?.organization.name ?? "…"}
+            </span>
+            <span className="block font-mono text-[10px] uppercase tracking-wider text-sidebar-foreground/60">
+              {current?.role}
+            </span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-60">
           <DropdownMenuLabel>Organizations</DropdownMenuLabel>
           {me?.memberships.map((m) => (
-            <DropdownMenuItem key={m.organization.id} onSelect={() => { navigate({ to: "/orgs/$orgId", params: { orgId: m.organization.id } }); onNavigate?.(); }}>
-              <span className="flex-1 truncate">{m.organization.name}</span><RoleBadge role={m.role} />
+            <DropdownMenuItem
+              key={m.organization.id}
+              onSelect={() => {
+                navigate({
+                  to: "/orgs/$orgId",
+                  params: { orgId: m.organization.id },
+                });
+                onNavigate?.();
+              }}
+            >
+              <span className="flex-1 truncate">{m.organization.name}</span>
+              <RoleBadge role={m.role} />
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
+
       <Nav orgId={orgId} {...(onNavigate ? { onNavigate } : {})} />
+
       <div className="mt-auto border-t border-sidebar-border pt-4">
         <DropdownMenu>
           <DropdownMenuTrigger className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-sidebar-accent">
-            <span className="grid size-8 shrink-0 place-items-center rounded-full bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
-              {me?.name.slice(0, 2).toUpperCase()}
+            <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
+              {avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt={me?.name ?? "User avatar"}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                me?.name.slice(0, 2).toUpperCase()
+              )}
             </span>
             <span className="min-w-0 text-sm">
-              <span className="block truncate text-sidebar-accent-foreground">{me?.name}</span>
-              <span className="block truncate text-xs text-sidebar-foreground/60">{me?.email}</span>
+              <span className="block truncate text-sidebar-accent-foreground">
+                {me?.name}
+              </span>
+              <span className="block truncate text-xs text-sidebar-foreground/60">
+                {me?.email}
+              </span>
             </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-56">
-            <DropdownMenuLabel className="truncate font-mono text-xs font-normal">{session.getApiUrl()}</DropdownMenuLabel>
+            <DropdownMenuLabel className="truncate font-mono text-xs font-normal">
+              {session.getApiUrl()}
+            </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={signOut}><LogOut />Sign out</DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                navigate({
+                  to: "/orgs/$orgId/user" as never,
+                  params: { orgId } as never,
+                });
+                onNavigate?.();
+              }}
+            >
+              <UserCog />
+              Profile &amp; photo
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={signOut}>
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
@@ -121,14 +251,24 @@ function SidebarBody({ orgId, onNavigate }: { orgId: string; onNavigate?: () => 
 function OrgLayout() {
   const { orgId } = Route.useParams();
   const [open, setOpen] = useState(false);
+
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
-      <aside className="sticky top-0 hidden h-screen lg:block"><SidebarBody orgId={orgId} /></aside>
+      <aside className="sticky top-0 hidden h-screen lg:block">
+        <SidebarBody orgId={orgId} />
+      </aside>
       <header className="flex items-center justify-between border-b bg-sidebar px-4 py-3 lg:hidden">
         <Logo className="text-sidebar-accent-foreground" />
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger asChild>
-            <Button variant="ghost" size="icon" className="text-sidebar-foreground" aria-label="Open menu"><Menu /></Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-sidebar-foreground"
+              aria-label="Open menu"
+            >
+              <Menu />
+            </Button>
           </SheetTrigger>
           <SheetContent side="left" className="w-72 border-0 p-0">
             <SheetTitle className="sr-only">Menu</SheetTitle>

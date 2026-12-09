@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -7,6 +8,7 @@ import {
   useState,
 } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
+import { meQuery } from '@/lib/use-org'
 
 export const Route = createFileRoute('/orgs/$orgId/user')({
   component: UserPage,
@@ -431,6 +433,7 @@ function getInitials(name: string, email?: string): string {
 
 function UserPage() {
   const { orgId } = Route.useParams() as { orgId: string }
+  const queryClient = useQueryClient()
 
   const [currentUser, setCurrentUser] = useState<UserProfileView | null>(null)
   const [users, setUsers] = useState<UserProfileView[]>([])
@@ -465,6 +468,22 @@ function UserPage() {
   const loadRequestId = useRef(0)
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null)
   const newAvatarFileInputRef = useRef<HTMLInputElement | null>(null)
+
+  const syncCurrentUserCache = useCallback(
+    async (updated: UserProfileView) => {
+      if (currentUser?.id !== updated.id) return
+      setCurrentUser((prev) => (prev ? { ...prev, ...updated } : updated))
+      queryClient.setQueryData(meQuery.queryKey, (previous: unknown) => {
+        if (!previous || typeof previous !== 'object') return previous
+        return { ...(previous as Record<string, unknown>), ...updated }
+      })
+      await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
+        queryClient.refetchQueries({ queryKey: meQuery.queryKey }),
+      ])
+    },
+    [currentUser?.id, queryClient],
+  )
 
   const currentUserRole = useMemo(() => {
     if (!currentUser) return null
@@ -651,11 +670,11 @@ function UserPage() {
       })
 
       setUsers((prev) =>
-        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+        prev.map((item) =>
+          item.id === updated.id ? { ...item, ...updated } : item,
+        ),
       )
-      if (currentUser?.id === updated.id) {
-        setCurrentUser((prev) => (prev ? { ...prev, ...updated } : updated))
-      }
+      await syncCurrentUserCache(updated)
       setForm((prev) => ({ ...prev, avatarUrl: updated.avatarUrl ?? '' }))
       setAvatarPreviewFailed(false)
       setToast('Profile photo uploaded.')
@@ -687,11 +706,11 @@ function UserPage() {
       })
 
       setUsers((prev) =>
-        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+        prev.map((item) =>
+          item.id === updated.id ? { ...item, ...updated } : item,
+        ),
       )
-      if (currentUser?.id === updated.id) {
-        setCurrentUser((prev) => (prev ? { ...prev, ...updated } : updated))
-      }
+      await syncCurrentUserCache(updated)
       setForm((prev) => ({ ...prev, avatarUrl: '' }))
       setAvatarPreviewFailed(false)
       setToast('Profile photo removed.')
@@ -764,11 +783,11 @@ function UserPage() {
       }
 
       setUsers((prev) =>
-        prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item)),
+        prev.map((item) =>
+          item.id === updated.id ? { ...item, ...updated } : item,
+        ),
       )
-      if (currentUser?.id === updated.id) {
-        setCurrentUser((prev) => (prev ? { ...prev, ...updated } : updated))
-      }
+      await syncCurrentUserCache(updated)
       setForm(userToForm(updated, orgId))
       setAvatarPreviewFailed(false)
       setToast('User profile saved.')

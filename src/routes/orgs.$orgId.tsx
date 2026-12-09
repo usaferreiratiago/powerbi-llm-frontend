@@ -23,7 +23,7 @@ import {
   UserCog,
   Users,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,6 +138,17 @@ function Nav({
   );
 }
 
+function getInitials(name?: string | null, email?: string | null): string {
+  const source = (name || email || "").trim();
+  if (!source) return "U";
+
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return source.slice(0, 2).toUpperCase();
+}
+
 function SidebarBody({
   orgId,
   onNavigate,
@@ -148,17 +159,25 @@ function SidebarBody({
   const { data: me } = useQuery(meQuery);
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
   const current = me?.memberships.find((m) => m.organization.id === orgId);
   const avatarUrl =
     me && "avatarUrl" in me && typeof me.avatarUrl === "string"
       ? me.avatarUrl.trim()
       : "";
 
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl, me?.id]);
+
   const signOut = () => {
     session.clear();
     qc.clear();
     navigate({ to: "/" });
   };
+
+  const hasPhoto = Boolean(avatarUrl) && !avatarFailed;
 
   return (
     <div className="flex h-full flex-col gap-6 bg-sidebar p-4 text-sidebar-foreground">
@@ -201,14 +220,15 @@ function SidebarBody({
         <DropdownMenu>
           <DropdownMenuTrigger className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-sidebar-accent">
             <span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-full bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
-              {avatarUrl ? (
+              {hasPhoto ? (
                 <img
                   src={avatarUrl}
-                  alt={me?.name ?? "User avatar"}
+                  alt={me?.name ? `${me.name} avatar` : "User avatar"}
+                  onError={() => setAvatarFailed(true)}
                   className="h-full w-full object-cover"
                 />
               ) : (
-                me?.name.slice(0, 2).toUpperCase()
+                getInitials(me?.name, me?.email)
               )}
             </span>
             <span className="min-w-0 text-sm">

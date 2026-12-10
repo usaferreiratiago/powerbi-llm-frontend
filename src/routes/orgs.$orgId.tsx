@@ -149,6 +149,7 @@ function Nav({
       exact: true,
     },
     { to: "/orgs/$orgId/tmdl", label: "TMDL", icon: BookOpen },
+    { to: "/orgs/$orgId/tmdlcompare", label: "TMDL Compare", icon: BookOpen },
     { to: "/orgs/$orgId/user", label: "User", icon: UserCog },
     { to: "/orgs/$orgId/vpn", label: "VPN", icon: BoxesLinked },
     ...(can(role, "ADMIN")

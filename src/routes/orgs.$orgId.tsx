@@ -41,7 +41,7 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 import { Logo, RoleBadge } from "@/components/app/bits";
-import { can, session } from "@/lib/api";
+import { can, session, type Role } from "@/lib/api";
 import { meQuery, useOrgRole } from "@/lib/use-org";
 
 export const Route = createFileRoute("/orgs/$orgId")({
@@ -75,6 +75,43 @@ type NavItem = {
   icon: ComponentType<{ className?: string }>;
   exact?: boolean;
 };
+
+type NormalizedMembership = {
+  id: string;
+  name: string;
+  slug?: string;
+  role: Role;
+};
+
+function normalizeMemberships(raw: unknown): NormalizedMembership[] {
+  if (!Array.isArray(raw)) return [];
+
+  return raw
+    .map((item): NormalizedMembership | null => {
+      if (!item || typeof item !== "object") return null;
+      const entry = item as {
+        role?: Role;
+        organization?: { id?: string; name?: string; slug?: string };
+        organizationId?: string;
+        organizationName?: string;
+        organizationSlug?: string;
+      };
+
+      const id = entry.organization?.id ?? entry.organizationId;
+      const name = entry.organization?.name ?? entry.organizationName;
+      const slug = entry.organization?.slug ?? entry.organizationSlug;
+
+      if (!id || !entry.role) return null;
+
+      return {
+        id,
+        name: name ?? "Organization",
+        ...(slug ? { slug } : {}),
+        role: entry.role,
+      };
+    })
+    .filter((m): m is NormalizedMembership => m !== null);
+}
 
 function Nav({
   orgId,
@@ -161,11 +198,10 @@ function SidebarBody({
   const qc = useQueryClient();
   const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const current = me?.memberships.find((m) => m.organization.id === orgId);
+  const memberships = normalizeMemberships(me?.memberships);
+  const current = memberships.find((m) => m.id === orgId);
   const avatarUrl =
-    me && "avatarUrl" in me && typeof me.avatarUrl === "string"
-      ? me.avatarUrl.trim()
-      : "";
+    typeof me?.avatarUrl === "string" ? me.avatarUrl.trim() : "";
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -186,7 +222,7 @@ function SidebarBody({
         <DropdownMenuTrigger className="flex w-full items-center justify-between rounded-md border border-sidebar-border px-3 py-2 text-left text-sm hover:bg-sidebar-accent">
           <span className="min-w-0">
             <span className="block truncate font-medium text-sidebar-accent-foreground">
-              {current?.organization.name ?? "…"}
+              {current?.name ?? "…"}
             </span>
             <span className="block font-mono text-[10px] uppercase tracking-wider text-sidebar-foreground/60">
               {current?.role}
@@ -196,24 +232,24 @@ function SidebarBody({
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-60">
           <DropdownMenuLabel>Organizations</DropdownMenuLabel>
-          {me?.memberships.map((m) => (
+          {memberships.map((m) => (
             <DropdownMenuItem
-              key={m.organization.id}
+              key={m.id}
               onSelect={() => {
                 navigate({
                   to: "/orgs/$orgId",
-                  params: { orgId: m.organization.id },
+                  params: { orgId: m.id },
                 });
                 onNavigate?.();
               }}
             >
-              <span className="flex-1 truncate">{m.organization.name}</span>
+              <span className="flex-1 truncate">{m.name}</span>
               <RoleBadge role={m.role} />
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       <Nav orgId={orgId} {...(onNavigate ? { onNavigate } : {})} />
 
       <div className="mt-auto border-t border-sidebar-border pt-4">

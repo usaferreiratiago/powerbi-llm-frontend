@@ -727,7 +727,7 @@ function ReportViewerPage() {
                     onClick={() => handleSelectPage(pg.name)}
                     className={`rounded-md px-3 py-1.5 text-xs font-medium ${
                       pg.name === rendered.activePageName
-                        ? "bg-blue-600 text-white"
+                        ? "bg-yellow-600 text-white"
                         : "border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     }`}
                   >

@@ -607,7 +607,7 @@ function ReportBuilderPage() {
                           onClick={() => setActivePageIndex(idx)}
                           className={`rounded-md px-3 py-1.5 text-xs font-medium ${
                             idx === activePageIndex
-                              ? "bg-blue-600 text-white"
+                              ? "bg-yellow-600 text-white"
                               : "border border-neutral-300 dark:border-neutral-700"
                           }`}
                         >

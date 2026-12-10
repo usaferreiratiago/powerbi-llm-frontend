@@ -761,7 +761,7 @@ function ReportViewerPage() {
                 style={{
                   aspectRatio: `${rendered.activePage.width} / ${rendered.activePage.height}`,
                 }}
-                className="relative min-h-[420px] w-full min-w-[760px] rounded-md border border-neutral-300 bg-neutral-100/70 shadow-inner dark:border-neutral-700 dark:bg-neutral-900/60"
+                className="relative min-h-105 w-full min-w-190 rounded-md border border-neutral-300 bg-neutral-100/70 shadow-inner dark:border-neutral-700 dark:bg-neutral-900/60"
               >
                 {rendered.activePage.visuals
                   .filter((v) => v.visibility === "visible")

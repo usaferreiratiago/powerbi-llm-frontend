@@ -24,6 +24,7 @@ import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.meas
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
+import { Route as OrgsOrgIdTmdlcompareRouteImport } from './routes/orgs.$orgId.tmdlcompare'
 import { Route as OrgsOrgIdUserRouteImport } from './routes/orgs.$orgId.user'
 import { Route as OrgsOrgIdVpnRouteImport } from './routes/orgs.$orgId.vpn'
 import { Route as OrgsOrgIdModelsIndexRouteImport } from './routes/orgs.$orgId.models.index'
@@ -105,6 +106,11 @@ const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   path: '/tmdl',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdTmdlcompareRoute = OrgsOrgIdTmdlcompareRouteImport.update({
+  id: '/tmdlcompare',
+  path: '/tmdlcompare',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdUserRoute = OrgsOrgIdUserRouteImport.update({
   id: '/user',
   path: '/user',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
@@ -161,6 +168,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId': typeof OrgsOrgIdIndexRoute
@@ -183,6 +191,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
+  '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
   '/orgs/$orgId/vpn': typeof OrgsOrgIdVpnRoute
   '/orgs/$orgId/': typeof OrgsOrgIdIndexRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
     | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/'
@@ -226,6 +236,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
     | '/orgs/$orgId/vpn'
     | '/orgs/$orgId'
@@ -247,6 +258,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/tmdl'
+    | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
     | '/orgs/$orgId/vpn'
     | '/orgs/$orgId/'
@@ -366,6 +378,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdTmdlRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/tmdlcompare': {
+      id: '/orgs/$orgId/tmdlcompare'
+      path: '/tmdlcompare'
+      fullPath: '/orgs/$orgId/tmdlcompare'
+      preLoaderRoute: typeof OrgsOrgIdTmdlcompareRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/user': {
       id: '/orgs/$orgId/user'
       path: '/user'
@@ -410,6 +429,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
   OrgsOrgIdTmdlRoute: typeof OrgsOrgIdTmdlRoute
+  OrgsOrgIdTmdlcompareRoute: typeof OrgsOrgIdTmdlcompareRoute
   OrgsOrgIdUserRoute: typeof OrgsOrgIdUserRoute
   OrgsOrgIdVpnRoute: typeof OrgsOrgIdVpnRoute
   OrgsOrgIdIndexRoute: typeof OrgsOrgIdIndexRoute
@@ -430,6 +450,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
   OrgsOrgIdTmdlRoute: OrgsOrgIdTmdlRoute,
+  OrgsOrgIdTmdlcompareRoute: OrgsOrgIdTmdlcompareRoute,
   OrgsOrgIdUserRoute: OrgsOrgIdUserRoute,
   OrgsOrgIdVpnRoute: OrgsOrgIdVpnRoute,
   OrgsOrgIdIndexRoute: OrgsOrgIdIndexRoute,

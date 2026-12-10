@@ -24,6 +24,7 @@ import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.meas
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdReportRouteImport } from './routes/orgs.$orgId.report'
+import { Route as OrgsOrgIdReportviewerRouteImport } from './routes/orgs.$orgId.reportviewer'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
 import { Route as OrgsOrgIdTmdlcompareRouteImport } from './routes/orgs.$orgId.tmdlcompare'
 import { Route as OrgsOrgIdUserRouteImport } from './routes/orgs.$orgId.user'
@@ -107,6 +108,11 @@ const OrgsOrgIdReportRoute = OrgsOrgIdReportRouteImport.update({
   path: '/report',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdReportviewerRoute = OrgsOrgIdReportviewerRouteImport.update({
+  id: '/reportviewer',
+  path: '/reportviewer',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdTmdlRoute = OrgsOrgIdTmdlRouteImport.update({
   id: '/tmdl',
   path: '/tmdl',
@@ -153,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
+  '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
@@ -175,6 +182,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
+  '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
@@ -199,6 +207,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
+  '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
   '/orgs/$orgId/tmdlcompare': typeof OrgsOrgIdTmdlcompareRoute
   '/orgs/$orgId/user': typeof OrgsOrgIdUserRoute
@@ -224,6 +233,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/report'
+    | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
@@ -246,6 +256,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/report'
+    | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
@@ -269,6 +280,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/report'
+    | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
     | '/orgs/$orgId/tmdlcompare'
     | '/orgs/$orgId/user'
@@ -390,6 +402,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdReportRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/reportviewer': {
+      id: '/orgs/$orgId/reportviewer'
+      path: '/reportviewer'
+      fullPath: '/orgs/$orgId/reportviewer'
+      preLoaderRoute: typeof OrgsOrgIdReportviewerRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/tmdl': {
       id: '/orgs/$orgId/tmdl'
       path: '/tmdl'
@@ -448,6 +467,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
   OrgsOrgIdReportRoute: typeof OrgsOrgIdReportRoute
+  OrgsOrgIdReportviewerRoute: typeof OrgsOrgIdReportviewerRoute
   OrgsOrgIdTmdlRoute: typeof OrgsOrgIdTmdlRoute
   OrgsOrgIdTmdlcompareRoute: typeof OrgsOrgIdTmdlcompareRoute
   OrgsOrgIdUserRoute: typeof OrgsOrgIdUserRoute
@@ -470,6 +490,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
   OrgsOrgIdReportRoute: OrgsOrgIdReportRoute,
+  OrgsOrgIdReportviewerRoute: OrgsOrgIdReportviewerRoute,
   OrgsOrgIdTmdlRoute: OrgsOrgIdTmdlRoute,
   OrgsOrgIdTmdlcompareRoute: OrgsOrgIdTmdlcompareRoute,
   OrgsOrgIdUserRoute: OrgsOrgIdUserRoute,

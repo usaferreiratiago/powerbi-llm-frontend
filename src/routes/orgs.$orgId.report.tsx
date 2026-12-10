@@ -591,7 +591,7 @@ function ReportBuilderPage() {
           </div>
 
           {showRawJson ? (
-            <pre className="max-h-[36rem] overflow-auto rounded-lg border border-neutral-200 bg-neutral-50 p-4 font-mono text-xs leading-relaxed dark:border-neutral-800 dark:bg-neutral-950">
+            <pre className="max-h-144 overflow-auto rounded-lg border border-neutral-200 bg-neutral-50 p-4 font-mono text-xs leading-relaxed dark:border-neutral-800 dark:bg-neutral-950">
               {JSON.stringify(layoutResult, null, 2)}
             </pre>
           ) : (

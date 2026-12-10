@@ -13,6 +13,7 @@ import {
   BuildingComplex,
   ChevronsUpDown,
   CpuAi,
+  FileChartColumn,
   History,
   LayoutDashboard,
   LogOut,
@@ -140,6 +141,7 @@ function Nav({
     { to: "/orgs/$orgId/glossary", label: "Glossary", icon: BookOpen },
     { to: "/orgs/$orgId/measures", label: "Measures", icon: SigmaIcon },
     { to: "/orgs/$orgId/members", label: "Members", icon: Users },
+    { to: "/orgs/$orgId/report", label: "Report", icon: FileChartColumn },
     { to: "/orgs/$orgId/models", label: "Semantic models", icon: Boxes },
     { to: "/orgs/$orgId/okta", label: "Okta", icon: BoxesLinked },
     {

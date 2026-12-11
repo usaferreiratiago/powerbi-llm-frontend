@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { useParams } from '@tanstack/react-router';
+import { createFileRoute, useParams } from '@tanstack/react-router';
+
+export const Route = createFileRoute('/orgs/$orgId/pbir')({
+  component: OrgsPbirRoute,
+});
 
 type PbirSourceMode = 'inline' | 'filesystem';
 type ActiveTab = 'overview' | 'pages' | 'semantic' | 'governance' | 'json';
@@ -279,7 +283,7 @@ function resolveApiBaseUrl(): string {
   );
 }
 
-export default function OrgsPbirRoute() {
+export function OrgsPbirRoute() {
   const params = useParams({ strict: false }) as { orgId?: string };
   const orgId = params?.orgId ?? 'default-org';
   const apiBaseUrl = useMemo(() => resolveApiBaseUrl(), []);
@@ -463,7 +467,6 @@ export default function OrgsPbirRoute() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-6">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
         <header className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-800 pb-4">
           <div>
             <div className="text-xs uppercase tracking-wider text-indigo-400 font-semibold">
@@ -505,7 +508,6 @@ export default function OrgsPbirRoute() {
           </div>
         </header>
 
-        {/* Feedback Banners */}
         {errorMessage && (
           <div className="rounded-lg bg-rose-950/60 border border-rose-700/70 p-4 text-sm text-rose-200">
             <strong className="font-semibold">Error:</strong> {errorMessage}
@@ -548,7 +550,6 @@ export default function OrgsPbirRoute() {
           </div>
         )}
 
-        {/* Source Configuration Grid */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <div className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -681,10 +682,9 @@ export default function OrgsPbirRoute() {
             </div>
           </div>
 
-          {/* Output Viewer */}
           <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
             {!layout ? (
-              <div className="h-full min-h-95 flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-lg">
+              <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-lg">
                 <div className="text-base font-semibold text-slate-200">
                   No <code className="text-indigo-300">report-layout.json</code> generated yet
                 </div>
@@ -696,7 +696,6 @@ export default function OrgsPbirRoute() {
               </div>
             ) : (
               <>
-                {/* Top Summary KPIs */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
                     <div className="text-[11px] uppercase text-slate-400">Pages</div>
@@ -720,7 +719,6 @@ export default function OrgsPbirRoute() {
                   </div>
                 </div>
 
-                {/* Action Bar + Tabs */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
                   <div className="flex flex-wrap gap-1">
                     {(
@@ -768,7 +766,6 @@ export default function OrgsPbirRoute() {
                   </div>
                 </div>
 
-                {/* Tab 1: Overview */}
                 {activeTab === 'overview' && (
                   <div className="space-y-4 text-sm">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
@@ -820,7 +817,6 @@ export default function OrgsPbirRoute() {
                   </div>
                 )}
 
-                {/* Tab 2: Pages & Visuals */}
                 {activeTab === 'pages' && (
                   <div className="space-y-3">
                     <div className="flex flex-wrap gap-2">
@@ -901,7 +897,6 @@ export default function OrgsPbirRoute() {
                   </div>
                 )}
 
-                {/* Tab 3: Semantic Model */}
                 {activeTab === 'semantic' && (
                   <div className="space-y-3">
                     {!layout.semanticModel ? (
@@ -948,7 +943,6 @@ export default function OrgsPbirRoute() {
                   </div>
                 )}
 
-                {/* Tab 4: Governance */}
                 {activeTab === 'governance' && (
                   <div className="space-y-3 text-xs">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
@@ -996,9 +990,8 @@ export default function OrgsPbirRoute() {
                   </div>
                 )}
 
-                {/* Tab 5: Raw JSON */}
                 {activeTab === 'json' && (
-                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto max-h-130">
+                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto max-h-[520px]">
                     {JSON.stringify(layout, null, 2)}
                   </pre>
                 )}
@@ -1010,3 +1003,5 @@ export default function OrgsPbirRoute() {
     </div>
   );
 }
+
+

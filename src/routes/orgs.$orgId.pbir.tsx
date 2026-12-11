@@ -652,7 +652,7 @@ function OrgsPbirRoute() {
               </span>
               <span className="text-slate-400">•</span>
               <span className="text-slate-400 font-mono">
-                API: {pbirBase || 'missing orgId'}
+                {/* API: {pbirBase || 'missing orgId'} */}
               </span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">

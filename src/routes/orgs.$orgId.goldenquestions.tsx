@@ -915,7 +915,7 @@ function GoldenQuestionsPage() {
                         type="button"
                         onClick={() => void handleEvaluateWithAi(item)}
                         disabled={isEvaluating}
-                        className="rounded-md bg-yellow-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="rounded-md bg-yellow-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-yellow-500 disabled:opacity-50"
                       >
                         {isEvaluating ? "Evaluating..." : "Evaluate with AI"}
                       </button>

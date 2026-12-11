@@ -24,6 +24,7 @@ import { Route as OrgsOrgIdGoldenquestionsRouteImport } from './routes/orgs.$org
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
+import { Route as OrgsOrgIdPbirRouteImport } from './routes/orgs.$orgId.pbir'
 import { Route as OrgsOrgIdReportRouteImport } from './routes/orgs.$orgId.report'
 import { Route as OrgsOrgIdReportviewerRouteImport } from './routes/orgs.$orgId.reportviewer'
 import { Route as OrgsOrgIdTmdlRouteImport } from './routes/orgs.$orgId.tmdl'
@@ -110,6 +111,11 @@ const OrgsOrgIdOktaRoute = OrgsOrgIdOktaRouteImport.update({
   path: '/okta',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdPbirRoute = OrgsOrgIdPbirRouteImport.update({
+  id: '/pbir',
+  path: '/pbir',
+  getParentRoute: () => OrgsOrgIdRoute,
+} as any)
 const OrgsOrgIdReportRoute = OrgsOrgIdReportRouteImport.update({
   id: '/report',
   path: '/report',
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
+  '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
   '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
@@ -190,6 +197,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
+  '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
   '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
@@ -216,6 +224,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
+  '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
   '/orgs/$orgId/report': typeof OrgsOrgIdReportRoute
   '/orgs/$orgId/reportviewer': typeof OrgsOrgIdReportviewerRoute
   '/orgs/$orgId/tmdl': typeof OrgsOrgIdTmdlRoute
@@ -243,6 +252,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
+    | '/orgs/$orgId/pbir'
     | '/orgs/$orgId/report'
     | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
@@ -267,6 +277,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
+    | '/orgs/$orgId/pbir'
     | '/orgs/$orgId/report'
     | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
@@ -292,6 +303,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
+    | '/orgs/$orgId/pbir'
     | '/orgs/$orgId/report'
     | '/orgs/$orgId/reportviewer'
     | '/orgs/$orgId/tmdl'
@@ -415,6 +427,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdOktaRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/pbir': {
+      id: '/orgs/$orgId/pbir'
+      path: '/pbir'
+      fullPath: '/orgs/$orgId/pbir'
+      preLoaderRoute: typeof OrgsOrgIdPbirRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/report': {
       id: '/orgs/$orgId/report'
       path: '/report'
@@ -487,6 +506,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
+  OrgsOrgIdPbirRoute: typeof OrgsOrgIdPbirRoute
   OrgsOrgIdReportRoute: typeof OrgsOrgIdReportRoute
   OrgsOrgIdReportviewerRoute: typeof OrgsOrgIdReportviewerRoute
   OrgsOrgIdTmdlRoute: typeof OrgsOrgIdTmdlRoute
@@ -511,6 +531,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
+  OrgsOrgIdPbirRoute: OrgsOrgIdPbirRoute,
   OrgsOrgIdReportRoute: OrgsOrgIdReportRoute,
   OrgsOrgIdReportviewerRoute: OrgsOrgIdReportviewerRoute,
   OrgsOrgIdTmdlRoute: OrgsOrgIdTmdlRoute,

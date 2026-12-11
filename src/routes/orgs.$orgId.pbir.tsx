@@ -284,25 +284,110 @@ function resolveApiBaseUrl(): string {
   return `${trimmed}/api/v1`;
 }
 
+/**
+ * Resolves the current JWT. Checks both localStorage and sessionStorage,
+ * supports a range of common key names, unwraps JSON-encoded auth payloads,
+ * and as a last resort returns any JWT-shaped value found in storage.
+ */
 function resolveAuthToken(): string | undefined {
+  const explicitKeys = [
+    'access_token',
+    'accessToken',
+    'token',
+    'auth_token',
+    'authToken',
+    'id_token',
+    'idToken',
+    'jwt',
+    'bearer_token',
+    'powerbi_llm_token',
+    'powerbi-llm-token',
+  ];
+  const jwtRe = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+  const stores: Storage[] = [];
   try {
-    const keys = ['access_token', 'token', 'auth_token', 'powerbi_llm_token'];
-    for (const k of keys) {
-      const val = window.localStorage.getItem(k);
-      if (val && val.trim().length > 0) {
-        return val.trim();
+    if (typeof window !== 'undefined' && window.localStorage) stores.push(window.localStorage);
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) stores.push(window.sessionStorage);
+  } catch {
+    /* ignore */
+  }
+
+  for (const store of stores) {
+    for (const key of explicitKeys) {
+      try {
+        const val = store.getItem(key);
+        if (val && val.trim().length > 0) return val.trim();
+      } catch {
+        /* ignore */
       }
     }
-  } catch {
-    // Ignore storage access errors
   }
+
+  for (const store of stores) {
+    let length = 0;
+    try {
+      length = store.length;
+    } catch {
+      continue;
+    }
+    for (let i = 0; i < length; i++) {
+      let key: string | null = null;
+      try {
+        key = store.key(i);
+      } catch {
+        continue;
+      }
+      if (!key) continue;
+      let raw: string | null = null;
+      try {
+        raw = store.getItem(key);
+      } catch {
+        continue;
+      }
+      if (!raw) continue;
+      const trimmed = raw.trim();
+
+      if (jwtRe.test(trimmed)) return trimmed;
+
+      if (trimmed.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+          for (const field of [
+            'access_token',
+            'accessToken',
+            'token',
+            'id_token',
+            'jwt',
+          ]) {
+            const candidate = parsed[field];
+            if (typeof candidate === 'string' && candidate.trim().length > 0) {
+              return candidate.trim();
+            }
+          }
+        } catch {
+          /* not JSON — ignore */
+        }
+      }
+    }
+  }
+
   return undefined;
 }
 
 function OrgsPbirRoute() {
   const params = useParams({ strict: false }) as { orgId?: string };
-  const orgId = params?.orgId ?? 'default-org';
+  const orgId = params?.orgId ?? '';
   const apiBaseUrl = useMemo(() => resolveApiBaseUrl(), []);
+  // PBIR is served under /organizations/:orgId/pbir, matching tmdl, dashboard, chat, etc.
+  const pbirBase = useMemo(
+    () => (orgId ? `${apiBaseUrl}/organizations/${orgId}/pbir` : ''),
+    [apiBaseUrl, orgId],
+  );
 
   const [mode, setMode] = useState<PbirSourceMode>('inline');
   const [reportPath, setReportPath] = useState<string>('');
@@ -352,10 +437,10 @@ function OrgsPbirRoute() {
     [layout],
   );
 
+  // No more x-org-id header — orgId is in the URL. Always attach the Bearer
+  // token when available so the global JWT guard accepts the request.
   const buildHeaders = (withJsonBody = true): HeadersInit => {
-    const headers: Record<string, string> = {
-      'x-org-id': orgId,
-    };
+    const headers: Record<string, string> = {};
     if (withJsonBody) {
       headers['Content-Type'] = 'application/json';
     }
@@ -364,6 +449,18 @@ function OrgsPbirRoute() {
       headers.Authorization = `Bearer ${token}`;
     }
     return headers;
+  };
+
+  const requireAuth = (): string => {
+    const token = resolveAuthToken();
+    if (!token) {
+      throw new Error(
+        'No authentication token was found in browser storage. Please sign in again. ' +
+          'If you are already signed in, the token is stored under an unexpected key — ' +
+          'check your auth provider configuration.',
+      );
+    }
+    return token;
   };
 
   const buildRequestPayload = () => {
@@ -402,20 +499,28 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsConverting(true);
     try {
+      if (!pbirBase) throw new Error('Missing organization id in route.');
+      requireAuth();
       const payload = buildRequestPayload();
-      const response = await fetch(`${apiBaseUrl}/pbir/convert`, {
+      const response = await fetch(`${pbirBase}/convert`, {
         method: 'POST',
         headers: buildHeaders(true),
         credentials: 'include',
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const msg = Array.isArray(data?.message)
+        const serverMessage = Array.isArray(data?.message)
           ? data.message.join(', ')
           : data?.message ?? `Conversion failed with HTTP status ${response.status}`;
-        throw new Error(msg);
+        if (response.status === 401) {
+          throw new Error(
+            `Unauthorized (401). ${serverMessage}. Your session may have expired or the ` +
+              'auth token is not being sent — please sign in again.',
+          );
+        }
+        throw new Error(serverMessage);
       }
 
       const converted = data as ReportLayoutJson;
@@ -437,20 +542,28 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsValidating(true);
     try {
+      if (!pbirBase) throw new Error('Missing organization id in route.');
+      requireAuth();
       const payload = buildRequestPayload();
-      const response = await fetch(`${apiBaseUrl}/pbir/validate`, {
+      const response = await fetch(`${pbirBase}/validate`, {
         method: 'POST',
         headers: buildHeaders(true),
         credentials: 'include',
         body: JSON.stringify(payload),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const msg = Array.isArray(data?.message)
+        const serverMessage = Array.isArray(data?.message)
           ? data.message.join(', ')
           : data?.message ?? `Validation failed with HTTP status ${response.status}`;
-        throw new Error(msg);
+        if (response.status === 401) {
+          throw new Error(
+            `Unauthorized (401). ${serverMessage}. Your session may have expired or the ` +
+              'auth token is not being sent — please sign in again.',
+          );
+        }
+        throw new Error(serverMessage);
       }
 
       setValidation(data as ValidationResponse);
@@ -467,13 +580,21 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsLoadingCached(true);
     try {
-      const response = await fetch(`${apiBaseUrl}/pbir/layout`, {
+      if (!pbirBase) throw new Error('Missing organization id in route.');
+      requireAuth();
+      const response = await fetch(`${pbirBase}/layout`, {
         method: 'GET',
         headers: buildHeaders(false),
         credentials: 'include',
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error(
+            'Unauthorized (401). Your session may have expired or the auth token is not ' +
+              'being sent — please sign in again.',
+          );
+        }
         throw new Error(data?.message ?? `Failed to load cached layout (${response.status})`);
       }
       if (!data?.available || !data?.layout) {
@@ -527,10 +648,12 @@ function OrgsPbirRoute() {
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
-                Organization: {orgId}
+                Organization: {orgId || '—'}
               </span>
               <span className="text-slate-400">•</span>
-              <span className="text-slate-400 font-mono">API: {apiBaseUrl}/pbir</span>
+              <span className="text-slate-400 font-mono">
+                API: {pbirBase || 'missing orgId'}
+              </span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
               PBIR + TMDL Layout Converter
@@ -543,17 +666,19 @@ function OrgsPbirRoute() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to="/orgs/$orgId/dashboard"
-              params={{ orgId }}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
-            >
-              Dashboard
-            </Link>
+            {orgId && (
+              <Link
+                to="/orgs/$orgId/dashboard"
+                params={{ orgId }}
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+              >
+                Dashboard
+              </Link>
+            )}
             <button
               type="button"
               onClick={handleLoadLatestLayout}
-              disabled={isLoadingCached}
+              disabled={isLoadingCached || !orgId}
               className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 disabled:opacity-50 transition-colors"
             >
               {isLoadingCached ? 'Loading...' : 'Load Cached Layout'}
@@ -561,7 +686,7 @@ function OrgsPbirRoute() {
             <button
               type="button"
               onClick={handleValidate}
-              disabled={isValidating}
+              disabled={isValidating || !orgId}
               className="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-medium border border-amber-500/40 disabled:opacity-50 transition-colors"
             >
               {isValidating ? 'Validating...' : 'Validate Source'}
@@ -569,7 +694,7 @@ function OrgsPbirRoute() {
             <button
               type="button"
               onClick={handleConvert}
-              disabled={isConverting}
+              disabled={isConverting || !orgId}
               className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isConverting ? 'Converting...' : 'Convert to report-layout.json'}
@@ -1195,7 +1320,7 @@ function OrgsPbirRoute() {
 
                 {/* Raw JSON Tab */}
                 {activeTab === 'json' && (
-                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto whitespace-pre max-h-144">
+                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto whitespace-pre max-h-[36rem]">
                     {JSON.stringify(layout, null, 2)}
                   </pre>
                 )}

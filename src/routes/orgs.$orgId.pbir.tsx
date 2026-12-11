@@ -1320,7 +1320,7 @@ function OrgsPbirRoute() {
 
                 {/* Raw JSON Tab */}
                 {activeTab === 'json' && (
-                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto whitespace-pre max-h-[36rem]">
+                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto whitespace-pre max-h-144">
                     {JSON.stringify(layout, null, 2)}
                   </pre>
                 )}

@@ -402,7 +402,7 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
       </div>
     );
   }
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
   if (type === "clusteredColumnChart") {
     const bars = [42, 74, 58, 91, 66, 83];
     return (

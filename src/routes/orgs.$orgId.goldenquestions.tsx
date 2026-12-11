@@ -852,7 +852,7 @@ function GoldenQuestionsPage() {
                     aria-current={pageNum === safePage ? "page" : undefined}
                     className={`rounded-md px-2.5 py-1 font-medium ${
                       pageNum === safePage
-                        ? "bg-blue-600 text-white"
+                        ? "bg-yellow-600 text-white"
                         : "border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     }`}
                   >
@@ -915,7 +915,7 @@ function GoldenQuestionsPage() {
                         type="button"
                         onClick={() => void handleEvaluateWithAi(item)}
                         disabled={isEvaluating}
-                        className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="rounded-md bg-yellow-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                       >
                         {isEvaluating ? "Evaluating..." : "Evaluate with AI"}
                       </button>

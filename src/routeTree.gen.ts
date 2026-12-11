@@ -20,6 +20,7 @@ import { Route as OrgsOrgIdCompanyRouteImport } from './routes/orgs.$orgId.compa
 import { Route as OrgsOrgIdDashboardRouteImport } from './routes/orgs.$orgId.dashboard'
 import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric'
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
+import { Route as OrgsOrgIdGoldenquestionsRouteImport } from './routes/orgs.$orgId.goldenquestions'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
@@ -88,6 +89,12 @@ const OrgsOrgIdGlossaryRoute = OrgsOrgIdGlossaryRouteImport.update({
   path: '/glossary',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdGoldenquestionsRoute =
+  OrgsOrgIdGoldenquestionsRouteImport.update({
+    id: '/goldenquestions',
+    path: '/goldenquestions',
+    getParentRoute: () => OrgsOrgIdRoute,
+  } as any)
 const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
   id: '/measures',
   path: '/measures',
@@ -155,6 +162,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
@@ -178,6 +186,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
@@ -203,6 +212,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/dashboard': typeof OrgsOrgIdDashboardRoute
   '/orgs/$orgId/fabric': typeof OrgsOrgIdFabricRoute
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
+  '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
@@ -229,6 +239,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
@@ -252,6 +263,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
@@ -276,6 +288,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/dashboard'
     | '/orgs/$orgId/fabric'
     | '/orgs/$orgId/glossary'
+    | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
@@ -374,6 +387,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdGlossaryRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/goldenquestions': {
+      id: '/orgs/$orgId/goldenquestions'
+      path: '/goldenquestions'
+      fullPath: '/orgs/$orgId/goldenquestions'
+      preLoaderRoute: typeof OrgsOrgIdGoldenquestionsRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/measures': {
       id: '/orgs/$orgId/measures'
       path: '/measures'
@@ -463,6 +483,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdDashboardRoute: typeof OrgsOrgIdDashboardRoute
   OrgsOrgIdFabricRoute: typeof OrgsOrgIdFabricRoute
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
+  OrgsOrgIdGoldenquestionsRoute: typeof OrgsOrgIdGoldenquestionsRoute
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
@@ -486,6 +507,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdDashboardRoute: OrgsOrgIdDashboardRoute,
   OrgsOrgIdFabricRoute: OrgsOrgIdFabricRoute,
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
+  OrgsOrgIdGoldenquestionsRoute: OrgsOrgIdGoldenquestionsRoute,
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,

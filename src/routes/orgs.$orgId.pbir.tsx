@@ -644,7 +644,7 @@ function OrgsPbirRoute() {
     <div className="min-h-screen bg-slate-950 text-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Top Workspace Header & Navigation */}
-        <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="bg-yellow-600/60 border border-yellow-700 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
@@ -652,7 +652,7 @@ function OrgsPbirRoute() {
               </span>
               <span className="text-slate-400">•</span>
               <span className="text-slate-400 font-mono">
-                {/* API: {pbirBase || 'missing orgId'} */}
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
               </span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
@@ -670,7 +670,7 @@ function OrgsPbirRoute() {
               <Link
                 to="/orgs/$orgId/dashboard"
                 params={{ orgId }}
-                className="px-3 py-2 rounded-lg bg-yellow-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
               >
                 Dashboard
               </Link>

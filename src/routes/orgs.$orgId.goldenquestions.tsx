@@ -1,0 +1,879 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
+import { session, type Role } from "@/lib/api";
+
+export const Route = createFileRoute("/orgs/$orgId/goldenquestions")({
+  component: GoldenQuestionsPage,
+});
+
+/* -------------------------------------------------------------------------- */
+/* Types                                                                      */
+/* -------------------------------------------------------------------------- */
+
+type GoldenQuestionPriority = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+type GoldenQuestionRecord = {
+  id: string;
+  organizationId: string;
+  semanticModelId: string | null;
+  category: string;
+  question: string;
+  expectedAnswerHint: string | null;
+  targetTables: string[];
+  targetMeasures: string[];
+  tags: string[];
+  priority: GoldenQuestionPriority;
+  lastAiAnswer: string | null;
+  lastAiProvider: string | null;
+  lastAiEvaluatedAt: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type QuestionFormState = {
+  category: string;
+  question: string;
+  expectedAnswerHint: string;
+  targetTables: string;
+  targetMeasures: string;
+  tags: string;
+  priority: GoldenQuestionPriority;
+  semanticModelId: string;
+  isActive: boolean;
+};
+
+/* -------------------------------------------------------------------------- */
+/* Constants & Helpers                                                        */
+/* -------------------------------------------------------------------------- */
+
+const PRIORITIES: GoldenQuestionPriority[] = [
+  "LOW",
+  "MEDIUM",
+  "HIGH",
+  "CRITICAL",
+];
+
+const EMPTY_FORM: QuestionFormState = {
+  category: "KPIs & Metrics",
+  question: "",
+  expectedAnswerHint: "",
+  targetTables: "",
+  targetMeasures: "",
+  tags: "",
+  priority: "MEDIUM",
+  semanticModelId: "",
+  isActive: true,
+};
+
+const SAMPLE_CSV_TEMPLATE = `category,question,expected_answer_hint,target_tables,target_measures,tags,priority
+KPIs & Metrics,What is the year-over-year net revenue growth rate?,Compare current fiscal year net revenue against prior fiscal year,FactSales,NetRevenue,"kpi,revenue,yoy",HIGH
+Operations & Trends,Which product categories have the highest return rate?,Rank categories by return ratio over total orders,FactOrders|DimProduct,ReturnRate,"operations,returns,quality",MEDIUM`;
+
+function getBaseUrl(): string {
+  return session.getApiUrl().replace(/\/+$/, "");
+}
+
+function authHeaders(json = true): Record<string, string> {
+  const token = session.getToken();
+  return {
+    Accept: "application/json",
+    ...(json ? { "Content-Type": "application/json" } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+async function parseApiError(res: Response): Promise<string> {
+  let message = res.statusText || `Request failed (${res.status})`;
+  try {
+    const body = (await res.json()) as { message?: string | string[] };
+    if (body.message) {
+      message = Array.isArray(body.message)
+        ? body.message.join(", ")
+        : body.message;
+    }
+  } catch {
+    // Ignore non-JSON error body
+  }
+  return message;
+}
+
+function splitCommaList(value: string): string[] {
+  return value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Page Component                                                             */
+/* -------------------------------------------------------------------------- */
+
+function GoldenQuestionsPage() {
+  useEffect(() => {
+    document.title = "Golden Questions — Ledger";
+  }, []);
+
+  const { orgId } = Route.useParams() as { orgId: string; role?: Role };
+  const endpointBase = `${getBaseUrl()}/api/v1/organizations/${encodeURIComponent(orgId)}/golden-questions`;
+
+  const [questions, setQuestions] = useState<GoldenQuestionRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Filters
+  const [searchFilter, setSearchFilter] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [priorityFilter, setPriorityFilter] = useState("ALL");
+
+  // Create / Edit Form
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formState, setFormState] = useState<QuestionFormState>(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+
+  // CSV Import Drawer
+  const [showCsvImport, setShowCsvImport] = useState(false);
+  const [csvText, setCsvText] = useState(SAMPLE_CSV_TEMPLATE);
+  const [importingCsv, setImportingCsv] = useState(false);
+
+  // AI Evaluation State
+  const [evaluatingId, setEvaluatingId] = useState<string | null>(null);
+  const [useAiEvaluation, setUseAiEvaluation] = useState(true);
+  const [additionalContext, setAdditionalContext] = useState("");
+
+  const loadQuestions = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const res = await fetch(endpointBase, {
+        headers: authHeaders(false),
+      });
+      if (!res.ok) {
+        throw new Error(await parseApiError(res));
+      }
+      const data = (await res.json()) as GoldenQuestionRecord[];
+      setQuestions(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to load golden questions.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [endpointBase]);
+
+  useEffect(() => {
+    void loadQuestions();
+  }, [loadQuestions]);
+
+  const categories = useMemo(() => {
+    const set = new Set<string>(["KPIs & Metrics", "Customer Analytics", "Governance & TMDL", "Operations & Trends"]);
+    for (const q of questions) {
+      if (q.category) set.add(q.category);
+    }
+    return Array.from(set);
+  }, [questions]);
+
+  const filteredQuestions = useMemo(() => {
+    const term = searchFilter.trim().toLowerCase();
+    return questions.filter((q) => {
+      if (categoryFilter !== "ALL" && q.category !== categoryFilter) {
+        return false;
+      }
+      if (priorityFilter !== "ALL" && q.priority !== priorityFilter) {
+        return false;
+      }
+      if (!term) return true;
+      return [
+        q.question,
+        q.category,
+        q.expectedAnswerHint ?? "",
+        q.targetTables.join(" "),
+        q.targetMeasures.join(" "),
+        q.tags.join(" "),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(term);
+    });
+  }, [questions, searchFilter, categoryFilter, priorityFilter]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setFormState(EMPTY_FORM);
+  };
+
+  const handleEditClick = (item: GoldenQuestionRecord) => {
+    setEditingId(item.id);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+    setFormState({
+      category: item.category,
+      question: item.question,
+      expectedAnswerHint: item.expectedAnswerHint ?? "",
+      targetTables: item.targetTables.join(", "),
+      targetMeasures: item.targetMeasures.join(", "),
+      tags: item.tags.join(", "),
+      priority: item.priority,
+      semanticModelId: item.semanticModelId ?? "",
+      isActive: item.isActive,
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSaveSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving) return;
+
+    const trimmedQuestion = formState.question.trim();
+    if (!trimmedQuestion) {
+      setErrorMessage("Golden question text is required.");
+      return;
+    }
+
+    setSaving(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    const payload = {
+      category: formState.category.trim() || "General",
+      question: trimmedQuestion,
+      expectedAnswerHint: formState.expectedAnswerHint.trim() || null,
+      targetTables: splitCommaList(formState.targetTables),
+      targetMeasures: splitCommaList(formState.targetMeasures),
+      tags: splitCommaList(formState.tags),
+      priority: formState.priority,
+      semanticModelId: formState.semanticModelId.trim() || null,
+      isActive: formState.isActive,
+    };
+
+    try {
+      const url = editingId ? `${endpointBase}/${editingId}` : endpointBase;
+      const method = editingId ? "PATCH" : "POST";
+
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(true),
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        throw new Error(await parseApiError(res));
+      }
+
+      const saved = (await res.json()) as GoldenQuestionRecord;
+      if (editingId) {
+        setQuestions((prev) =>
+          prev.map((item) => (item.id === saved.id ? saved : item)),
+        );
+        setSuccessMessage("Golden question updated.");
+      } else {
+        setQuestions((prev) => [...prev, saved]);
+        setSuccessMessage("Golden question added.");
+      }
+      resetForm();
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to save golden question.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async (item: GoldenQuestionRecord) => {
+    const confirmed = window.confirm(
+      `Delete golden question "${item.question}"?`,
+    );
+    if (!confirmed) return;
+
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const res = await fetch(`${endpointBase}/${item.id}`, {
+        method: "DELETE",
+        headers: authHeaders(false),
+      });
+      if (!res.ok) {
+        throw new Error(await parseApiError(res));
+      }
+      setQuestions((prev) => prev.filter((q) => q.id !== item.id));
+      if (editingId === item.id) {
+        resetForm();
+      }
+      setSuccessMessage("Golden question deleted.");
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Failed to delete golden question.",
+      );
+    }
+  };
+
+  const handleEvaluateWithAi = async (item: GoldenQuestionRecord) => {
+    if (evaluatingId) return;
+    setEvaluatingId(item.id);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const res = await fetch(`${endpointBase}/${item.id}/evaluate`, {
+        method: "POST",
+        headers: authHeaders(true),
+        body: JSON.stringify({
+          useAi: useAiEvaluation,
+          ...(additionalContext.trim()
+            ? { additionalContext: additionalContext.trim() }
+            : {}),
+        }),
+      });
+      if (!res.ok) {
+        throw new Error(await parseApiError(res));
+      }
+      const updated = (await res.json()) as GoldenQuestionRecord;
+      setQuestions((prev) =>
+        prev.map((q) => (q.id === updated.id ? updated : q)),
+      );
+      setSuccessMessage(
+        `Evaluated "${item.question}" using ${updated.lastAiProvider ?? "AI"}.`,
+      );
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "Failed to evaluate golden question.",
+      );
+    } finally {
+      setEvaluatingId(null);
+    }
+  };
+
+  const handleCsvFileUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === "string" ? reader.result : "";
+      setCsvText(text);
+    };
+    reader.readAsText(file);
+  };
+
+  const handleCsvImportSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (importingCsv || !csvText.trim()) return;
+
+    setImportingCsv(true);
+    setErrorMessage(null);
+    setSuccessMessage(null);
+
+    try {
+      const res = await fetch(`${endpointBase}/import-csv`, {
+        method: "POST",
+        headers: authHeaders(true),
+        body: JSON.stringify({ csvContent: csvText }),
+      });
+      if (!res.ok) {
+        throw new Error(await parseApiError(res));
+      }
+      const data = (await res.json()) as {
+        importedCount: number;
+        items: GoldenQuestionRecord[];
+      };
+      await loadQuestions();
+      setSuccessMessage(`Imported ${data.importedCount} golden question(s) from CSV.`);
+      setShowCsvImport(false);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to import CSV.",
+      );
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
+  const inputClass =
+    "w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700";
+
+  return (
+    <div className="space-y-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Golden Questions &amp; AI Semantic Benchmark
+          </h1>
+          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+            Manage canonical business questions pre-loaded from your baseline
+            CSV, add or refine semantic hints, and validate answers with AI
+            against your TMDL model and glossary.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCsvImport((prev) => !prev)}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {showCsvImport ? "Close CSV Importer" : "Import CSV"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void loadQuestions()}
+            disabled={loading}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {loading ? "Refreshing..." : "Refresh"}
+          </button>
+        </div>
+      </header>
+
+      {errorMessage && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+        >
+          {errorMessage}
+        </div>
+      )}
+
+      {successMessage && (
+        <div
+          role="status"
+          className="rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+        >
+          {successMessage}
+        </div>
+      )}
+
+      {showCsvImport && (
+        <form
+          onSubmit={handleCsvImportSubmit}
+          className="space-y-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">
+                Bulk Import / Upsert Golden Questions via CSV
+              </h2>
+              <p className="text-xs text-neutral-500">
+                Columns:{" "}
+                <code className="font-mono">
+                  category,question,expected_answer_hint,target_tables,target_measures,tags,priority
+                </code>
+              </p>
+            </div>
+
+            <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">
+              Upload .csv File
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleCsvFileUpload}
+                className="hidden"
+              />
+            </label>
+          </div>
+
+          <textarea
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            rows={5}
+            spellCheck={false}
+            className="w-full rounded-md border border-neutral-300 bg-neutral-50 p-3 font-mono text-xs leading-relaxed focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowCsvImport(false)}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-xs font-medium dark:border-neutral-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={importingCsv}
+              className="rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {importingCsv ? "Importing..." : "Import CSV Rows"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Create / Edit Golden Question Form */}
+      <form
+        onSubmit={handleSaveSubmit}
+        className="space-y-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold">
+            {editingId ? "Edit Golden Question" : "Add Golden Question"}
+          </h2>
+          {editingId && (
+            <button
+              type="button"
+              onClick={resetForm}
+              className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Cancel Edit
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">Category</span>
+            <input
+              list="golden-question-categories"
+              value={formState.category}
+              onChange={(e) =>
+                setFormState((s) => ({ ...s, category: e.target.value }))
+              }
+              placeholder="KPIs & Metrics"
+              className={inputClass}
+            />
+            <datalist id="golden-question-categories">
+              {categories.map((cat) => (
+                <option key={cat} value={cat} />
+              ))}
+            </datalist>
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">Priority</span>
+            <select
+              value={formState.priority}
+              onChange={(e) =>
+                setFormState((s) => ({
+                  ...s,
+                  priority: e.target.value as GoldenQuestionPriority,
+                }))
+              }
+              className={inputClass}
+            >
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">
+              Semantic Model ID (Optional)
+            </span>
+            <input
+              value={formState.semanticModelId}
+              onChange={(e) =>
+                setFormState((s) => ({
+                  ...s,
+                  semanticModelId: e.target.value,
+                }))
+              }
+              placeholder="model-id"
+              className={inputClass}
+            />
+          </label>
+        </div>
+
+        <label className="block text-xs">
+          <span className="mb-1 block font-medium">Question</span>
+          <input
+            value={formState.question}
+            onChange={(e) =>
+              setFormState((s) => ({ ...s, question: e.target.value }))
+            }
+            placeholder="e.g., What is the total Net Revenue for the current fiscal year?"
+            className={inputClass}
+          />
+        </label>
+
+        <label className="block text-xs">
+          <span className="mb-1 block font-medium">
+            Expected Answer / Calculation Hint
+          </span>
+          <textarea
+            value={formState.expectedAnswerHint}
+            onChange={(e) =>
+              setFormState((s) => ({
+                ...s,
+                expectedAnswerHint: e.target.value,
+              }))
+            }
+            rows={2}
+            placeholder="Describe expected DAX logic, filters, or business rules..."
+            className={inputClass}
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">
+              Target Tables (comma-separated)
+            </span>
+            <input
+              value={formState.targetTables}
+              onChange={(e) =>
+                setFormState((s) => ({ ...s, targetTables: e.target.value }))
+              }
+              placeholder="FactSales, DimCustomer"
+              className={inputClass}
+            />
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">
+              Target Measures (comma-separated)
+            </span>
+            <input
+              value={formState.targetMeasures}
+              onChange={(e) =>
+                setFormState((s) => ({ ...s, targetMeasures: e.target.value }))
+              }
+              placeholder="NetRevenue, GrossMargin"
+              className={inputClass}
+            />
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">
+              Tags (comma-separated)
+            </span>
+            <input
+              value={formState.tags}
+              onChange={(e) =>
+                setFormState((s) => ({ ...s, tags: e.target.value }))
+              }
+              placeholder="kpi, revenue, fiscal-year"
+              className={inputClass}
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+          <label className="flex cursor-pointer items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={formState.isActive}
+              onChange={(e) =>
+                setFormState((s) => ({ ...s, isActive: e.target.checked }))
+              }
+            />
+            <span>Active in AI evaluation suite</span>
+          </label>
+
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-md bg-primary px-5 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+          >
+            {saving
+              ? "Saving..."
+              : editingId
+                ? "Update Question"
+                : "Create Question"}
+          </button>
+        </div>
+      </form>
+
+      {/* AI Evaluation Settings & Filters */}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 sm:grid-cols-4 dark:border-neutral-800">
+          <label className="block text-xs sm:col-span-2">
+            <span className="mb-1 block font-medium">Search Questions</span>
+            <input
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Filter by question, measure, table, or tag..."
+              className={inputClass}
+            />
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">Category</span>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className={inputClass}
+            >
+              <option value="ALL">All Categories</option>
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="block text-xs">
+            <span className="mb-1 block font-medium">Priority</span>
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className={inputClass}
+            >
+              <option value="ALL">All Priorities</option>
+              {PRIORITIES.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-neutral-200 px-4 py-3 text-xs dark:border-neutral-800">
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="checkbox"
+              checked={useAiEvaluation}
+              onChange={(e) => setUseAiEvaluation(e.target.checked)}
+            />
+            <span>
+              Use configured LLM provider when evaluating (with semantic
+              heuristic fallback)
+            </span>
+          </label>
+
+          <input
+            value={additionalContext}
+            onChange={(e) => setAdditionalContext(e.target.value)}
+            placeholder="Optional extra context for AI evaluation..."
+            className="w-full rounded-md border border-neutral-300 bg-transparent px-3 py-1.5 text-xs sm:w-80 dark:border-neutral-700"
+          />
+        </div>
+
+        {loading ? (
+          <p className="text-sm text-neutral-500">
+            Loading golden questions...
+          </p>
+        ) : filteredQuestions.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
+            No golden questions match the current filters.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filteredQuestions.map((item) => {
+              const isEvaluating = evaluatingId === item.id;
+              return (
+                <article
+                  key={item.id}
+                  className="space-y-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium dark:bg-neutral-800">
+                          {item.category}
+                        </span>
+                        <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs font-semibold dark:bg-neutral-800">
+                          {item.priority}
+                        </span>
+                        {!item.isActive && (
+                          <span className="rounded border border-amber-400 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">
+                            Inactive
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-base font-semibold">
+                        {item.question}
+                      </h3>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleEvaluateWithAi(item)}
+                        disabled={isEvaluating}
+                        className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                      >
+                        {isEvaluating ? "Evaluating..." : "Evaluate with AI"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleEditClick(item)}
+                        className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(item)}
+                        className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+
+                  {item.expectedAnswerHint && (
+                    <p className="text-xs text-neutral-600 dark:text-neutral-400">
+                      <strong className="font-medium text-neutral-800 dark:text-neutral-200">
+                        Expected Guidance:
+                      </strong>{" "}
+                      {item.expectedAnswerHint}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-neutral-500">
+                    <span>
+                      <strong>Tables:</strong>{" "}
+                      {item.targetTables.length > 0
+                        ? item.targetTables.join(", ")
+                        : "Any"}
+                    </span>
+                    <span>
+                      <strong>Measures:</strong>{" "}
+                      {item.targetMeasures.length > 0
+                        ? item.targetMeasures.join(", ")
+                        : "Any"}
+                    </span>
+                    {item.tags.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {item.tags.map((tag) => (
+                          <span
+                            key={tag}
+                            className="rounded border border-neutral-200 px-1.5 py-0.5 font-mono text-[11px] dark:border-neutral-800"
+                          >
+                            #{tag}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {item.lastAiAnswer && (
+                    <div className="space-y-1.5 rounded-md border border-neutral-200 bg-neutral-50 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
+                        <span className="font-semibold uppercase tracking-wide">
+                          AI Evaluation ({item.lastAiProvider ?? "AI"})
+                        </span>
+                        {item.lastAiEvaluatedAt && (
+                          <span>
+                            {new Date(item.lastAiEvaluatedAt).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                      <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-neutral-800 dark:text-neutral-200">
+                        {item.lastAiAnswer}
+                      </pre>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

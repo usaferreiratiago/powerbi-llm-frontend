@@ -684,7 +684,7 @@ export default function OrgsPbirRoute() {
           {/* Output Viewer */}
           <div className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
             {!layout ? (
-              <div className="h-full min-h-[380px] flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-lg">
+              <div className="h-full min-h-95 flex flex-col items-center justify-center text-center p-6 border border-dashed border-slate-800 rounded-lg">
                 <div className="text-base font-semibold text-slate-200">
                   No <code className="text-indigo-300">report-layout.json</code> generated yet
                 </div>
@@ -998,7 +998,7 @@ export default function OrgsPbirRoute() {
 
                 {/* Tab 5: Raw JSON */}
                 {activeTab === 'json' && (
-                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto max-h-[520px]">
+                  <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto max-h-130">
                     {JSON.stringify(layout, null, 2)}
                   </pre>
                 )}

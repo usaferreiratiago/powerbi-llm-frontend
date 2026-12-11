@@ -24,6 +24,7 @@ import {
   SquareKanbanPlus,
   UserCog,
   Users,
+  FileChartColumnIncreasing,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
@@ -133,6 +134,7 @@ function Nav({
     },
     { to: "/orgs/$orgId/chat", label: "Chat", icon: MessageSquare },
     { to: "/orgs/$orgId/company", label: "Company", icon: BuildingComplex },
+    { to: "/orgs/$orgId/pbir", label: "Converter PBIR", icon: FileChartColumnIncreasing },
     {
       to: "/orgs/$orgId/dashboard",
       label: "Dashboard",

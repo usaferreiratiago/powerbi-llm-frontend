@@ -284,68 +284,13 @@ function resolveApiBaseUrl(): string {
   return `${trimmed}/api/v1`;
 }
 
-function extractTokenFromRawValue(raw: string | null): string | undefined {
-  if (!raw) return undefined;
-  const trimmed = raw.trim().replace(/^"+|"+$/g, '');
-  if (!trimmed) return undefined;
-
-  if (/^Bearer\s+/i.test(trimmed)) {
-    return trimmed.replace(/^Bearer\s+/i, '').trim();
-  }
-  if (/^[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+\.[A-Za-z0-9-_]+$/.test(trimmed)) {
-    return trimmed;
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-    const candidates = [
-      parsed.access_token,
-      parsed.accessToken,
-      parsed.token,
-      parsed.jwt,
-      (parsed.data as Record<string, unknown> | undefined)?.access_token,
-      (parsed.data as Record<string, unknown> | undefined)?.accessToken,
-      (parsed.data as Record<string, unknown> | undefined)?.token,
-      (parsed.session as Record<string, unknown> | undefined)?.access_token,
-      (parsed.session as Record<string, unknown> | undefined)?.token,
-    ];
-    for (const c of candidates) {
-      if (typeof c === 'string' && c.trim().length > 0) {
-        return c.trim().replace(/^Bearer\s+/i, '');
-      }
-    }
-  } catch {
-    // Not JSON
-  }
-  return undefined;
-}
-
 function resolveAuthToken(): string | undefined {
   try {
-    const storages = [window.localStorage, window.sessionStorage];
-    const preferredKeys = [
-      'access_token',
-      'accessToken',
-      'token',
-      'auth_token',
-      'authToken',
-      'jwt',
-      'auth',
-      'session',
-      'user',
-      'powerbi_llm_token',
-    ];
-
-    for (const store of storages) {
-      for (const key of preferredKeys) {
-        const found = extractTokenFromRawValue(store.getItem(key));
-        if (found) return found;
-      }
-      for (let i = 0; i < store.length; i += 1) {
-        const key = store.key(i);
-        if (!key) continue;
-        const found = extractTokenFromRawValue(store.getItem(key));
-        if (found) return found;
+    const keys = ['access_token', 'token', 'auth_token', 'powerbi_llm_token'];
+    for (const k of keys) {
+      const val = window.localStorage.getItem(k);
+      if (val && val.trim().length > 0) {
+        return val.trim();
       }
     }
   } catch {
@@ -364,7 +309,6 @@ function OrgsPbirRoute() {
   const [semanticModelPath, setSemanticModelPath] = useState<string>('');
   const [reportId, setReportId] = useState<string>('');
   const [reportName, setReportName] = useState<string>('');
-  const [bearerTokenOverride, setBearerTokenOverride] = useState<string>('');
   const [includeSemanticDetails, setIncludeSemanticDetails] = useState<boolean>(true);
   const [includeDiagnostics, setIncludeDiagnostics] = useState<boolean>(true);
   const [inlineJsonText, setInlineJsonText] = useState<string>(() =>
@@ -415,7 +359,7 @@ function OrgsPbirRoute() {
     if (withJsonBody) {
       headers['Content-Type'] = 'application/json';
     }
-    const token = bearerTokenOverride.trim().replace(/^Bearer\s+/i, '') || resolveAuthToken();
+    const token = resolveAuthToken();
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
@@ -453,20 +397,6 @@ function OrgsPbirRoute() {
     return base;
   };
 
-  const parseErrorResponse = async (response: Response, fallbackPrefix: string): Promise<string> => {
-    try {
-      const data = await response.json();
-      if (Array.isArray(data?.message)) return data.message.join(', ');
-      if (typeof data?.message === 'string' && data.message.trim()) return data.message;
-    } catch {
-      // Ignore JSON parse errors
-    }
-    if (response.status === 401) {
-      return 'Unauthorized (401). Ensure you are logged in or paste a Bearer token below.';
-    }
-    return `${fallbackPrefix} (HTTP ${response.status})`;
-  };
-
   const handleConvert = async () => {
     setErrorMessage(null);
     setStatusMessage(null);
@@ -480,11 +410,15 @@ function OrgsPbirRoute() {
         body: JSON.stringify(payload),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        throw new Error(await parseErrorResponse(response, 'Conversion failed'));
+        const msg = Array.isArray(data?.message)
+          ? data.message.join(', ')
+          : data?.message ?? `Conversion failed with HTTP status ${response.status}`;
+        throw new Error(msg);
       }
 
-      const converted = (await response.json()) as ReportLayoutJson;
+      const converted = data as ReportLayoutJson;
       setLayout(converted);
       const firstPage = converted.pages[0];
       setSelectedPageName(firstPage?.name ?? '');
@@ -511,12 +445,15 @@ function OrgsPbirRoute() {
         body: JSON.stringify(payload),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        throw new Error(await parseErrorResponse(response, 'Validation failed'));
+        const msg = Array.isArray(data?.message)
+          ? data.message.join(', ')
+          : data?.message ?? `Validation failed with HTTP status ${response.status}`;
+        throw new Error(msg);
       }
 
-      const data = (await response.json()) as ValidationResponse;
-      setValidation(data);
+      setValidation(data as ValidationResponse);
       setStatusMessage('Source validation completed.');
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
@@ -535,12 +472,10 @@ function OrgsPbirRoute() {
         headers: buildHeaders(false),
         credentials: 'include',
       });
-
-      if (!response.ok) {
-        throw new Error(await parseErrorResponse(response, 'Failed to load cached layout'));
-      }
-
       const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.message ?? `Failed to load cached layout (${response.status})`);
+      }
       if (!data?.available || !data?.layout) {
         throw new Error(data?.message ?? 'No cached report-layout.json is available yet.');
       }
@@ -827,19 +762,6 @@ function OrgsPbirRoute() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">
-                Bearer Token Override (if auto-detected token is missing)
-              </label>
-              <input
-                type="password"
-                value={bearerTokenOverride}
-                onChange={(e) => setBearerTokenOverride(e.target.value)}
-                placeholder="eyJhbGciOi..."
-                className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs font-mono text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
-              />
-            </div>
-
             <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-slate-300">
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
@@ -877,6 +799,7 @@ function OrgsPbirRoute() {
               </div>
             ) : (
               <>
+                {/* KPI Strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
                     <div className="text-[11px] uppercase tracking-wider text-slate-400">Pages</div>
@@ -906,6 +829,7 @@ function OrgsPbirRoute() {
                   </div>
                 </div>
 
+                {/* View Tabs & Export Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
                   <div className="flex flex-wrap gap-1">
                     {(
@@ -953,6 +877,7 @@ function OrgsPbirRoute() {
                   </div>
                 </div>
 
+                {/* Overview Tab */}
                 {activeTab === 'overview' && (
                   <div className="space-y-4">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2.5">
@@ -1005,6 +930,7 @@ function OrgsPbirRoute() {
                   </div>
                 )}
 
+                {/* Pages & Spatial Preview Tab */}
                 {activeTab === 'pages' && (
                   <div className="space-y-4">
                     <div className="flex flex-wrap gap-2">
@@ -1026,6 +952,7 @@ function OrgsPbirRoute() {
 
                     {activePage && (
                       <div className="space-y-4">
+                        {/* Proportional Canvas Wireframe */}
                         <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2.5">
                           <div className="flex items-center justify-between text-xs text-slate-400">
                             <span>
@@ -1099,6 +1026,7 @@ function OrgsPbirRoute() {
                           </div>
                         </div>
 
+                        {/* Visuals List & Bindings */}
                         <div className="space-y-2">
                           {activePage.visuals.length === 0 ? (
                             <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs text-slate-500">
@@ -1154,6 +1082,7 @@ function OrgsPbirRoute() {
                   </div>
                 )}
 
+                {/* Semantic Model Tab */}
                 {activeTab === 'semantic' && (
                   <div className="space-y-3">
                     {!layout.semanticModel ? (
@@ -1215,6 +1144,7 @@ function OrgsPbirRoute() {
                   </div>
                 )}
 
+                {/* Governance Tab */}
                 {activeTab === 'governance' && (
                   <div className="space-y-3 text-xs">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
@@ -1263,6 +1193,7 @@ function OrgsPbirRoute() {
                   </div>
                 )}
 
+                {/* Raw JSON Tab */}
                 {activeTab === 'json' && (
                   <pre className="rounded-lg bg-slate-950 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-auto max-h-136">
                     {JSON.stringify(layout, null, 2)}

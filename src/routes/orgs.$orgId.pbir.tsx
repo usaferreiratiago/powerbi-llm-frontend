@@ -641,13 +641,13 @@ function OrgsPbirRoute() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen bg-yellow-600 text-slate-600">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Top Workspace Header & Navigation */}
-        <div className="bg-yellow-600/60 border border-yellow-700 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="bg-yellow-600 border border-yellow-500 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 font-medium">
+              <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-white-600 border border-indigo-500/30 font-medium">
                 Organization: {orgId || '—'}
               </span>
               <span className="text-slate-400">•</span>
@@ -658,9 +658,9 @@ function OrgsPbirRoute() {
             <h1 className="text-2xl font-bold tracking-tight text-white">
               PBIR + TMDL Layout Converter
             </h1>
-            <p className="text-sm text-slate-400">
+            <p className="text-sm text-white-600">
               Transform Power BI PBIR definitions and TMDL semantic models into a structured{' '}
-              <code className="text-indigo-300">report-layout.json</code> with binding resolution and
+              <code className="text-white-600">report-layout.json</code> with binding resolution and
               governance insights.
             </p>
           </div>
@@ -670,7 +670,7 @@ function OrgsPbirRoute() {
               <Link
                 to="/orgs/$orgId/dashboard"
                 params={{ orgId }}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
               >
                 Dashboard
               </Link>
@@ -679,7 +679,7 @@ function OrgsPbirRoute() {
               type="button"
               onClick={handleLoadLatestLayout}
               disabled={isLoadingCached || !orgId}
-              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isLoadingCached ? 'Loading...' : 'Load Cached Layout'}
             </button>
@@ -687,7 +687,7 @@ function OrgsPbirRoute() {
               type="button"
               onClick={handleValidate}
               disabled={isValidating || !orgId}
-              className="px-3 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-xs font-medium border border-amber-500/40 disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isValidating ? 'Validating...' : 'Validate Source'}
             </button>
@@ -695,7 +695,7 @@ function OrgsPbirRoute() {
               type="button"
               onClick={handleConvert}
               disabled={isConverting || !orgId}
-              className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isConverting ? 'Converting...' : 'Convert to report-layout.json'}
             </button>
@@ -704,14 +704,14 @@ function OrgsPbirRoute() {
 
         {/* Status & Error Banners */}
         {errorMessage && (
-          <div className="rounded-xl bg-rose-950/60 border border-rose-700/70 px-4 py-3 text-sm text-rose-200 flex items-start justify-between gap-3">
+          <div className="rounded-xl bg-rose-350/60 border border-yellow-400/70 px-4 py-3 text-sm text-white-200 flex items-start justify-between gap-3">
             <div>
               <strong className="font-semibold">Error:</strong> {errorMessage}
             </div>
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
-              className="text-xs text-rose-300 hover:text-white underline shrink-0"
+              className="text-xs text-white-300 hover:text-white underline shrink-0"
             >
               Dismiss
             </button>
@@ -776,9 +776,9 @@ function OrgsPbirRoute() {
         {/* Main Workspace Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Source & Conversion Options */}
-          <section className="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4 h-fit">
+          <section className="lg:col-span-5 bg-yellow-600 border border-yellow-500 rounded-xl p-5 space-y-4 h-fit">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-white-600">
                 Source Configuration
               </h2>
               <div className="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
@@ -817,7 +817,7 @@ function OrgsPbirRoute() {
                     type="text"
                     value={reportPath}
                     onChange={(e) => setReportPath(e.target.value)}
-                    placeholder="/home/vboxuser/projects/Sales.Report"
+                    placeholder="projects/Sales.Report"
                     className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
@@ -829,15 +829,15 @@ function OrgsPbirRoute() {
                     type="text"
                     value={semanticModelPath}
                     onChange={(e) => setSemanticModelPath(e.target.value)}
-                    placeholder="/home/vboxuser/projects/Sales.SemanticModel/definition"
-                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                    placeholder="/projects/Sales.SemanticModel/definition"
+                    className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
             ) : (
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-300">
+                  <label className="block text-xs font-medium text-white-600">
                     Inline PBIR + TMDL Payload (JSON)
                   </label>
                   <button
@@ -845,7 +845,7 @@ function OrgsPbirRoute() {
                     onClick={() =>
                       setInlineJsonText(JSON.stringify(DEFAULT_SAMPLE_INLINE_PAYLOAD, null, 2))
                     }
-                    className="text-xs text-indigo-400 hover:text-indigo-300"
+                    className="text-xs text-white-600 hover:text-indigo-300"
                   >
                     Reset Sample
                   </button>
@@ -862,7 +862,7 @@ function OrgsPbirRoute() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-white-600 mb-1">
                   Report ID Override
                 </label>
                 <input
@@ -870,11 +870,11 @@ function OrgsPbirRoute() {
                   value={reportId}
                   onChange={(e) => setReportId(e.target.value)}
                   placeholder="sales-exec-report"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-white-600 mb-1">
                   Report Name Override
                 </label>
                 <input
@@ -882,7 +882,7 @@ function OrgsPbirRoute() {
                   value={reportName}
                   onChange={(e) => setReportName(e.target.value)}
                   placeholder="Executive Sales Layout"
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
                 />
               </div>
             </div>
@@ -893,7 +893,7 @@ function OrgsPbirRoute() {
                   type="checkbox"
                   checked={includeSemanticDetails}
                   onChange={(e) => setIncludeSemanticDetails(e.target.checked)}
-                  className="rounded border-slate-600 bg-slate-950 text-indigo-600 focus:ring-indigo-500"
+                  className="rounded border-slate-600 bg-slate-950 text-white-600 focus:ring-indigo-500"
                 />
                 Include Semantic Model
               </label>
@@ -902,7 +902,7 @@ function OrgsPbirRoute() {
                   type="checkbox"
                   checked={includeDiagnostics}
                   onChange={(e) => setIncludeDiagnostics(e.target.checked)}
-                  className="rounded border-slate-600 bg-slate-950 text-indigo-600 focus:ring-indigo-500"
+                  className="rounded border-slate-600 bg-slate-950 text-white-600 focus:ring-indigo-500"
                 />
                 Include Diagnostics
               </label>
@@ -910,14 +910,14 @@ function OrgsPbirRoute() {
           </section>
 
           {/* Right Column: Converted Layout Inspector */}
-          <section className="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+          <section className="lg:col-span-7 bg-yellow-600 border border-yellow-500 rounded-xl p-5 space-y-4">
             {!layout ? (
-              <div className="min-h-96 flex flex-col items-center justify-center text-center p-8 border border-dashed border-slate-800 rounded-xl">
-                <div className="text-base font-semibold text-white">
-                  Ready to generate <code className="text-indigo-300">report-layout.json</code>
+              <div className="min-h-96 flex flex-col items-center justify-center text-center p-8 border border-dashed border-yellow-500 rounded-xl">
+                <div className="text-base font-semibold text-white-600">
+                  Ready to generate <code className="text-white-600">report-layout.json</code>
                 </div>
-                <p className="text-sm text-slate-400 max-w-md mt-2">
-                  Run <strong className="text-slate-200">Convert to report-layout.json</strong>{' '}
+                <p className="text-sm text-white-600 max-w-md mt-2">
+                  Run <strong className="text-white-600">Convert to report-layout.json</strong>{' '}
                   using your inline PBIR + TMDL definition or filesystem path, or load the latest
                   layout from cache.
                 </p>

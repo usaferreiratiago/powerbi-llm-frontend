@@ -55,6 +55,8 @@ const PRIORITIES: GoldenQuestionPriority[] = [
   "CRITICAL",
 ];
 
+const PAGE_SIZE_OPTIONS = [5, 10, 20, 50];
+
 const EMPTY_FORM: QuestionFormState = {
   category: "KPIs & Metrics",
   question: "",
@@ -123,10 +125,12 @@ function GoldenQuestionsPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  // Filters
+  // Filters & Pagination
   const [searchFilter, setSearchFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
 
   // Create / Edit Form
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -169,7 +173,12 @@ function GoldenQuestionsPage() {
   }, [loadQuestions]);
 
   const categories = useMemo(() => {
-    const set = new Set<string>(["KPIs & Metrics", "Customer Analytics", "Governance & TMDL", "Operations & Trends"]);
+    const set = new Set<string>([
+      "KPIs & Metrics",
+      "Customer Analytics",
+      "Governance & TMDL",
+      "Operations & Trends",
+    ]);
     for (const q of questions) {
       if (q.category) set.add(q.category);
     }
@@ -199,6 +208,29 @@ function GoldenQuestionsPage() {
         .includes(term);
     });
   }, [questions, searchFilter, categoryFilter, priorityFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchFilter, categoryFilter, priorityFilter, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / pageSize));
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    if (currentPage !== safePage) {
+      setCurrentPage(safePage);
+    }
+  }, [currentPage, safePage]);
+
+  const paginatedQuestions = useMemo(() => {
+    const startIdx = (safePage - 1) * pageSize;
+    return filteredQuestions.slice(startIdx, startIdx + pageSize);
+  }, [filteredQuestions, safePage, pageSize]);
+
+  const goToPage = (page: number) => {
+    const clamped = Math.max(1, Math.min(page, totalPages));
+    setCurrentPage(clamped);
+  };
 
   const resetForm = () => {
     setEditingId(null);
@@ -270,7 +302,12 @@ function GoldenQuestionsPage() {
         );
         setSuccessMessage("Golden question updated.");
       } else {
-        setQuestions((prev) => [...prev, saved]);
+        setQuestions((prev) => {
+          const next = [...prev, saved];
+          const nextTotalPages = Math.max(1, Math.ceil(next.length / pageSize));
+          setCurrentPage(nextTotalPages);
+          return next;
+        });
         setSuccessMessage("Golden question added.");
       }
       resetForm();
@@ -387,7 +424,9 @@ function GoldenQuestionsPage() {
         items: GoldenQuestionRecord[];
       };
       await loadQuestions();
-      setSuccessMessage(`Imported ${data.importedCount} golden question(s) from CSV.`);
+      setSuccessMessage(
+        `Imported ${data.importedCount} golden question(s) from CSV.`,
+      );
       setShowCsvImport(false);
     } catch (err) {
       setErrorMessage(
@@ -400,6 +439,13 @@ function GoldenQuestionsPage() {
 
   const inputClass =
     "w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700";
+
+  const startItemNumber =
+    filteredQuestions.length === 0 ? 0 : (safePage - 1) * pageSize + 1;
+  const endItemNumber = Math.min(
+    safePage * pageSize,
+    filteredQuestions.length,
+  );
 
   return (
     <div className="space-y-8">
@@ -752,6 +798,81 @@ function GoldenQuestionsPage() {
           />
         </div>
 
+        {/* Top Page Navigation Bar */}
+        {!loading && filteredQuestions.length > 0 && (
+          <nav
+            aria-label="Golden questions pagination"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 px-4 py-2.5 text-xs dark:border-neutral-800"
+          >
+            <div className="flex flex-wrap items-center gap-3 text-neutral-600 dark:text-neutral-400">
+              <span>
+                Showing{" "}
+                <strong className="text-neutral-900 dark:text-neutral-100">
+                  {startItemNumber}–{endItemNumber}
+                </strong>{" "}
+                of{" "}
+                <strong className="text-neutral-900 dark:text-neutral-100">
+                  {filteredQuestions.length}
+                </strong>{" "}
+                question(s)
+              </span>
+
+              <label className="flex items-center gap-1.5">
+                <span>Per page:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="rounded border border-neutral-300 bg-transparent px-2 py-1 text-xs dark:border-neutral-700"
+                >
+                  {PAGE_SIZE_OPTIONS.map((size) => (
+                    <option key={size} value={size}>
+                      {size}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => goToPage(safePage - 1)}
+                disabled={safePage <= 1}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Previous
+              </button>
+
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(
+                (pageNum) => (
+                  <button
+                    key={pageNum}
+                    type="button"
+                    onClick={() => goToPage(pageNum)}
+                    aria-current={pageNum === safePage ? "page" : undefined}
+                    className={`rounded-md px-2.5 py-1 font-medium ${
+                      pageNum === safePage
+                        ? "bg-blue-600 text-white"
+                        : "border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ),
+              )}
+
+              <button
+                type="button"
+                onClick={() => goToPage(safePage + 1)}
+                disabled={safePage >= totalPages}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Next
+              </button>
+            </div>
+          </nav>
+        )}
+
         {loading ? (
           <p className="text-sm text-neutral-500">
             Loading golden questions...
@@ -762,7 +883,7 @@ function GoldenQuestionsPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            {filteredQuestions.map((item) => {
+            {paginatedQuestions.map((item) => {
               const isEvaluating = evaluatingId === item.id;
               return (
                 <article
@@ -794,7 +915,7 @@ function GoldenQuestionsPage() {
                         type="button"
                         onClick={() => void handleEvaluateWithAi(item)}
                         disabled={isEvaluating}
-                        className="rounded-md bg-yellow-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                        className="rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
                       >
                         {isEvaluating ? "Evaluating..." : "Evaluate with AI"}
                       </button>
@@ -872,6 +993,37 @@ function GoldenQuestionsPage() {
               );
             })}
           </div>
+        )}
+
+        {/* Bottom Page Navigation Bar */}
+        {!loading && totalPages > 1 && (
+          <nav
+            aria-label="Golden questions bottom pagination"
+            className="flex items-center justify-between rounded-lg border border-neutral-200 px-4 py-2.5 text-xs dark:border-neutral-800"
+          >
+            <span className="text-neutral-500">
+              Page <strong>{safePage}</strong> of <strong>{totalPages}</strong>
+            </span>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => goToPage(safePage - 1)}
+                disabled={safePage <= 1}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                onClick={() => goToPage(safePage + 1)}
+                disabled={safePage >= totalPages}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Next
+              </button>
+            </div>
+          </nav>
         )}
       </section>
     </div>

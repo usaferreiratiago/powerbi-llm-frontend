@@ -670,7 +670,7 @@ function OrgsPbirRoute() {
               <Link
                 to="/orgs/$orgId/dashboard"
                 params={{ orgId }}
-                className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
+                className="px-3 py-2 rounded-lg bg-yellow-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition-colors"
               >
                 Dashboard
               </Link>

@@ -225,7 +225,7 @@ export const session = {
   getApiUrl: () => (typeof window === "undefined" ? DEFAULT_URL : localStorage.getItem(URL_KEY) ?? DEFAULT_URL),
   setApiUrl: (u: string) => localStorage.setItem(URL_KEY, u.replace(/\/+$/, "")),
 };
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);

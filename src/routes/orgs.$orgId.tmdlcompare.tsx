@@ -608,7 +608,7 @@ function TmdlComparePage() {
                       onClick={() => setSelectedFileIndex(index)}
                       className={`rounded-md px-3 py-1.5 text-xs font-medium ${
                         index === selectedFileIndex
-                          ? "bg-blue-600 text-white"
+                          ? "bg-yellow-600 text-white"
                           : "border border-neutral-300 dark:border-neutral-700"
                       }`}
                     >

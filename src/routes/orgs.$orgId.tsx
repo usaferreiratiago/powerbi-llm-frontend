@@ -146,16 +146,15 @@ function Nav({
     { to: "/orgs/$orgId/measures", label: "Measures", icon: SigmaIcon },
     { to: "/orgs/$orgId/members", label: "Members", icon: Users },
     { to: "/orgs/$orgId/okta", label: "Okta", icon: BoxesLinked },
-    { to: "/orgs/$orgId/report", label: "Report", icon: FileChartColumn },
-    { to: "/orgs/$orgId/reportviewer", label: "Report Viewer", icon: FileChartColumn },
-    { to: "/orgs/$orgId/models", label: "Semantic models", icon: Boxes },
-    
-    {
+        {
       to: "/orgs/$orgId",
       label: "Overview",
       icon: LayoutDashboard,
       exact: true,
     },
+    { to: "/orgs/$orgId/report", label: "Report", icon: FileChartColumn },
+    { to: "/orgs/$orgId/reportviewer", label: "Report Viewer", icon: FileChartColumn },
+    { to: "/orgs/$orgId/models", label: "Semantic models", icon: Boxes },  
     { to: "/orgs/$orgId/tmdl", label: "TMDL", icon: BookOpen },
     { to: "/orgs/$orgId/tmdlcompare", label: "TMDL Compare", icon: BookOpen },
     { to: "/orgs/$orgId/user", label: "User", icon: UserCog },

@@ -29,9 +29,11 @@ const LIMITS = {
   businessDefinition: 2000,
   synonyms: 50,
   targetTable: 200,
+  minPageSize: 1,
+  maxPageSize: 500,
 } as const
 
-const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const PAGE_SIZE_PRESETS = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 20
 
 /* -------------------------------------------------------------------------- */
@@ -488,7 +490,25 @@ function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
 
-function getPageNumbers(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
+function sanitizePageSize(value: unknown): number {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) {
+    return DEFAULT_PAGE_SIZE
+  }
+  const integer = Math.floor(numeric)
+  if (integer < LIMITS.minPageSize) {
+    return LIMITS.minPageSize
+  }
+  if (integer > LIMITS.maxPageSize) {
+    return LIMITS.maxPageSize
+  }
+  return integer
+}
+
+function getPageNumbers(
+  currentPage: number,
+  totalPages: number,
+): (number | 'ellipsis')[] {
   if (totalPages <= 7) {
     return Array.from({ length: totalPages }, (_, index) => index + 1)
   }
@@ -538,6 +558,9 @@ function MeasuresPage() {
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  const [pageSizeInput, setPageSizeInput] = useState<string>(
+    String(DEFAULT_PAGE_SIZE),
+  )
 
   const [editing, setEditing] = useState<Measure | 'new' | null>(null)
   const [importingTmdl, setImportingTmdl] = useState(false)
@@ -730,9 +753,46 @@ function MeasuresPage() {
   /* Filtering and pagination                                                 */
   /* ------------------------------------------------------------------------ */
 
+  const applyPageSize = useCallback((nextValue: number) => {
+    const sanitized = sanitizePageSize(nextValue)
+    setPageSize(sanitized)
+    setPageSizeInput(String(sanitized))
+    setPage(1)
+  }, [])
+
+  const handlePageSizeInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value
+    setPageSizeInput(raw)
+
+    if (raw.trim() === '') {
+      return
+    }
+
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed >= LIMITS.minPageSize) {
+      const clamped = Math.min(LIMITS.maxPageSize, Math.floor(parsed))
+      setPageSize(clamped)
+      setPage(1)
+    }
+  }
+
+  const handlePageSizeInputBlur = () => {
+    const trimmed = pageSizeInput.trim()
+    if (!trimmed) {
+      setPageSizeInput(String(pageSize))
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < LIMITS.minPageSize) {
+      applyPageSize(DEFAULT_PAGE_SIZE)
+      return
+    }
+    applyPageSize(parsed)
+  }
+
   useEffect(() => {
     setPage(1)
-  }, [selectedModelId, search, approvalFilter, pageSize])
+  }, [selectedModelId, search, approvalFilter])
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -759,7 +819,8 @@ function MeasuresPage() {
     })
   }, [measures, search, approvalFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const effectivePageSize = sanitizePageSize(pageSize)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / effectivePageSize))
   const currentPage = Math.min(page, totalPages)
 
   useEffect(() => {
@@ -769,13 +830,13 @@ function MeasuresPage() {
   }, [page, totalPages])
 
   const paginatedMeasures = useMemo(() => {
-    const startIndex = (currentPage - 1) * pageSize
-    return filtered.slice(startIndex, startIndex + pageSize)
-  }, [filtered, currentPage, pageSize])
+    const startIndex = (currentPage - 1) * effectivePageSize
+    return filtered.slice(startIndex, startIndex + effectivePageSize)
+  }, [filtered, currentPage, effectivePageSize])
 
   const rangeStart =
-    filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1
-  const rangeEnd = Math.min(filtered.length, currentPage * pageSize)
+    filtered.length === 0 ? 0 : (currentPage - 1) * effectivePageSize + 1
+  const rangeEnd = Math.min(filtered.length, currentPage * effectivePageSize)
 
   const upsertLocal = useCallback((saved: Measure) => {
     const normalized = normalizeMeasure(saved)
@@ -894,7 +955,7 @@ function MeasuresPage() {
         </label>
       </section>
 
-      {/* Search, approval filter & page size */}
+      {/* Search, approval filter & numeric per-page */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <input
@@ -932,21 +993,41 @@ function MeasuresPage() {
 
         {!loading && !loadError && (
           <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-500">
-            <label className="flex items-center gap-1.5 text-xs">
-              <span>Per page:</span>
-              <select
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <label htmlFor="measures-per-page" className="font-medium">
+                Per page:
+              </label>
+              <input
+                id="measures-per-page"
+                type="number"
+                inputMode="numeric"
+                min={LIMITS.minPageSize}
+                max={LIMITS.maxPageSize}
+                step={1}
                 aria-label="Measures per page"
-                value={pageSize}
-                onChange={(event) => setPageSize(Number(event.target.value))}
-                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-xs text-neutral-800 focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-200"
-              >
-                {PAGE_SIZE_OPTIONS.map((size) => (
-                  <option key={size} value={size}>
-                    {size}
-                  </option>
+                value={pageSizeInput}
+                onChange={handlePageSizeInputChange}
+                onBlur={handlePageSizeInputBlur}
+                className="w-20 rounded-md border border-neutral-300 bg-transparent px-2 py-1 font-mono text-xs text-neutral-800 focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-200"
+              />
+
+              <div className="flex items-center gap-1" aria-label="Quick page sizes">
+                {PAGE_SIZE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => applyPageSize(preset)}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      effectivePageSize === preset
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-neutral-300 text-neutral-600 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    {preset}
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </div>
 
             <span>
               {filtered.length === 0
@@ -1142,8 +1223,9 @@ function MeasuresPage() {
             className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"
           >
             <p className="text-xs text-neutral-500">
-              Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong>{' '}
-              ({filtered.length}{' '}
+              Page <strong>{currentPage}</strong> of{' '}
+              <strong>{totalPages}</strong> ({effectivePageSize} per page ·{' '}
+              {filtered.length}{' '}
               {filtered.length === 1 ? 'matching measure' : 'matching measures'})
             </p>
 
@@ -1601,7 +1683,7 @@ function MeasureDialog({
         }
       : EMPTY_FORM,
   )
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1698,7 +1780,7 @@ function MeasureDialog({
               body: JSON.stringify(payload),
             },
           )
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       if (!isMounted.current) {
         return
       }
@@ -1965,3 +2047,4 @@ function DeleteMeasureDialog({
     </Modal>
   )
 }
+

@@ -7,6 +7,8 @@ import {
   useState,
 } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute('/orgs/$orgId/measures')({
   component: MeasuresPage,

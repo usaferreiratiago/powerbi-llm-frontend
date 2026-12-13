@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createFileRoute, Link, useParams } from '@tanstack/react-router';
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute('/orgs/$orgId/pbir')({
   component: OrgsPbirRoute,

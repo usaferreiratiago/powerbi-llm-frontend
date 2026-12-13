@@ -1,6 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute('/orgs/$orgId/vpn')({
   component: OrgVpnPage,

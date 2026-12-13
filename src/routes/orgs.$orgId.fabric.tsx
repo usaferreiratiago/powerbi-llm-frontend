@@ -8,6 +8,8 @@ import {
 } from 'react'
 import type { FormEvent } from 'react'
 import { FabricSettingsPanel } from '@/components/fabric/FabricSettingsPanel'
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute('/orgs/$orgId/fabric')({
   component: FabricPage,

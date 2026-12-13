@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import { session, type Role } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/report")({

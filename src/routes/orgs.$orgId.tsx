@@ -28,6 +28,8 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,

@@ -13,6 +13,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, ErrorBox, PageHeader, StatusBadge } from "@/components/app/bits";
 import { api, can, qk, type SourceType } from "@/lib/api";
 import { useOrgRole } from "@/lib/use-org";
+import { useTranslation } from "react-i18next";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute("/orgs/$orgId/models/")({
   validateSearch: (s: Record<string, unknown>): { page?: number } => {

@@ -143,7 +143,7 @@ const resources = {
     },
   },
   pt: {
-      translation: {
+    translation: {
     "Sign in — Ledger": "Entrar — Ledger",
     "Sign in to govern your Power BI semantic models, measures and glossary.": "Entre para gerenciar seus modelos semânticos, medidas e glossário do Power BI.",
     "Semantic governance and LLM-ready context for Power BI.": "Governança semântica e contexto preparado para LLM no Power BI.",
@@ -339,7 +339,7 @@ fr: {
     "Microsoft authorization URL was not returned.": "L'URL d'autorisation Microsoft n'a pas été renvoyée."
   },
   },
-des: {
+de: {
     translation: {
     "Sign in — Ledger": "Anmelden — Ledger",
     "Sign in to govern your Power BI semantic models, measures and glossary.": "Melden Sie sich an, um Ihre Power BI-Semantikmodelle, Kennzahlen und Ihr Glossar zu verwalten.",
@@ -408,7 +408,7 @@ des: {
   },
 } as const;
 
-const RTL_LANGUAGES = new Set(['ar', 'he', 'fa', 'ur']);
+const RTL_LANGUAGES = new Set(['en', 'pt', 'es', 'fr', 'de', 'it']);
 
 function resolveInitialLanguage(): string {
   const stored = getStoredLanguage?.();

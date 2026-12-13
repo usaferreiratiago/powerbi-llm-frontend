@@ -2,6 +2,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type ComponentProps, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -20,7 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Logo } from "@/components/app/bits";
 import { api, qk, session } from "@/lib/api";
-import {
+import i18n, {
   changeLanguageAndPersist,
   getCurrentLanguage,
 } from "@/i18n";
@@ -58,20 +59,29 @@ interface MicrosoftLoginUrlResponse {
   authorizationUrl: string;
 }
 
+const tPage = (key: string, defaultValue?: string): string =>
+  i18n.t(key, { defaultValue: defaultValue ?? key });
+
 export const Route = createFileRoute("/")({
   // Session lives in localStorage, so this screen renders in the browser only.
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Sign in — Ledger" },
+      { title: tPage("Sign in — Ledger", "Sign in — Ledger") },
       {
         name: "description",
-        content: "Sign in to govern your Power BI semantic models, measures and glossary.",
+        content: tPage(
+          "Sign in to govern your Power BI semantic models, measures and glossary.",
+          "Sign in to govern your Power BI semantic models, measures and glossary.",
+        ),
       },
-      { property: "og:title", content: "Sign in — Ledger" },
+      { property: "og:title", content: tPage("Sign in — Ledger", "Sign in — Ledger") },
       {
         property: "og:description",
-        content: "Semantic governance and LLM-ready context for Power BI.",
+        content: tPage(
+          "Semantic governance and LLM-ready context for Power BI.",
+          "Semantic governance and LLM-ready context for Power BI.",
+        ),
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -266,6 +276,7 @@ function LanguageSelector({
   onSelectLanguage: (option: LanguageOption) => void;
   isChanging: boolean;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   return (
@@ -274,13 +285,13 @@ function LanguageSelector({
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="Select language"
+        aria-label={t("Select language")}
         disabled={isChanging}
         onClick={() => setOpen((prev) => !prev)}
         className="inline-flex items-center gap-2 rounded-md border bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-2xs transition-colors hover:bg-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
       >
         <CountryFlag countryCode={selectedLanguage.countryCode} />
-        <span>{selectedLanguage.shortLabel}</span>
+        <span>{t(selectedLanguage.shortLabel)}</span>
         {isChanging ? (
           <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
         ) : (
@@ -296,7 +307,7 @@ function LanguageSelector({
           />
           <ul
             role="listbox"
-            aria-label="Available languages"
+            aria-label={t("Available languages")}
             className="absolute right-0 z-40 mt-1.5 w-60 rounded-lg border bg-popover p-1 text-popover-foreground shadow-md"
           >
             {LANGUAGE_OPTIONS.map((option) => {
@@ -319,10 +330,10 @@ function LanguageSelector({
                       <CountryFlag countryCode={option.countryCode} />
                       <span className="truncate">
                         <span className="block text-foreground">
-                          {option.name}
+                          {t(option.name)}
                         </span>
                         <span className="block text-[11px] text-muted-foreground">
-                          {option.nativeName}
+                          {t(option.nativeName)}
                         </span>
                       </span>
                     </span>
@@ -383,14 +394,20 @@ async function postAuthJson<TPayload extends object>(
     const detail = Array.isArray(data?.message)
       ? data.message.join(", ")
       : data?.message;
-    throw new Error(detail || `Request failed with status ${response.status}`);
+    throw new Error(
+      detail ||
+        tPage(
+          `Request failed with status ${response.status}`,
+          `Request failed with status ${response.status}`,
+        ),
+    );
   }
 
   return {
     message:
       typeof data?.message === "string"
         ? data.message
-        : "Request completed successfully.",
+        : tPage("Request completed successfully.", "Request completed successfully."),
   };
 }
 
@@ -423,12 +440,21 @@ async function fetchMicrosoftAuthorizationUrl(): Promise<string> {
       ? data.message.join(", ")
       : data?.message;
     throw new Error(
-      detail || `Microsoft SSO initialization failed (${response.status}).`,
+      detail ||
+        tPage(
+          `Microsoft SSO initialization failed (${response.status}).`,
+          `Microsoft SSO initialization failed (${response.status}).`,
+        ),
     );
   }
 
   if (!data?.authorizationUrl) {
-    throw new Error("Microsoft authorization URL was not returned.");
+    throw new Error(
+      tPage(
+        "Microsoft authorization URL was not returned.",
+        "Microsoft authorization URL was not returned.",
+      ),
+    );
   }
 
   return (data as MicrosoftLoginUrlResponse).authorizationUrl;
@@ -450,6 +476,7 @@ function MicrosoftIcon() {
 }
 
 function AuthPage() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [resetToken, setResetToken] = useState<string>(() => getResetTokenFromUrl());
@@ -468,7 +495,7 @@ function AuthPage() {
       setStoredLanguage?.(option.code);
       await changeLanguageAndPersist(option.code);
       setSelectedLanguage(option);
-      toast.success(`Language set to ${option.name}`);
+      toast.success(`${t("Language set to")} ${t(option.name)}`);
     } catch (error) {
       toast.error(errMessage(error));
     } finally {
@@ -480,7 +507,7 @@ function AuthPage() {
     const me = await qc.fetchQuery({ queryKey: qk.me, queryFn: api.me });
     const id = orgId ?? me.memberships[0]?.organization.id;
     if (!id) {
-      toast.error("Your account isn't in any organization yet.");
+      toast.error(t("Your account isn't in any organization yet."));
       return;
     }
     await navigate({ to: "/orgs/$orgId", params: { orgId: id } });
@@ -503,7 +530,7 @@ function AuthPage() {
         clearAuthQueryParams();
         goToOrg().catch(() => {
           session.clear();
-          toast.error("Unable to complete Microsoft sign-in.");
+          toast.error(t("Unable to complete Microsoft sign-in."));
         });
         return;
       }
@@ -527,7 +554,7 @@ function AuthPage() {
     mutationFn: api.register,
     onSuccess: async (r) => {
       session.setToken(r.accessToken);
-      toast.success("Workspace created");
+      toast.success(t("Workspace created"));
       await goToOrg(r.organizationId);
     },
     onError: (e) => toast.error(errMessage(e)),
@@ -596,7 +623,7 @@ function AuthPage() {
     const confirmPassword = String(f.get("confirmPassword"));
 
     if (nextPassword !== confirmPassword) {
-      toast.error("Passwords do not match.");
+      toast.error(t("Passwords do not match."));
       return;
     }
 
@@ -614,7 +641,7 @@ function AuthPage() {
         </div>
         <div className="relative flex justify-center text-xs uppercase">
           <span className="bg-background px-2 text-muted-foreground">
-            Or continue with
+            {t("Or continue with")}
           </span>
         </div>
       </div>
@@ -631,7 +658,7 @@ function AuthPage() {
         ) : (
           <MicrosoftIcon />
         )}
-        Continue with Microsoft SSO
+        {t("Continue with Microsoft SSO")}
       </Button>
     </div>
   );
@@ -642,19 +669,21 @@ function AuthPage() {
         <Logo className="text-lg text-sidebar-accent-foreground" />
         <div className="relative z-10 max-w-lg">
           <p className="mb-4 font-mono text-xs uppercase tracking-[0.2em] text-sidebar-primary">
-            Semantic governance
+            {t("Semantic governance")}
           </p>
           <h1 className="text-5xl font-semibold leading-[1.05] text-sidebar-accent-foreground">
-            One trusted definition for every number your AI quotes.
+            {t("One trusted definition for every number your AI quotes.")}
           </h1>
           <p className="mt-6 text-lg text-sidebar-foreground/70">
-            Curate Power BI measures, approve them, and hand your LLM only what&apos;s been signed off.
+            {t(
+              "Curate Power BI measures, approve them, and hand your LLM only what's been signed off.",
+            )}
           </p>
           <ul className="mt-10 space-y-4 text-sm">
             {FEATURES.map(([Icon, text]) => (
               <li key={text} className="flex items-center gap-3">
                 <Icon className="size-4 text-sidebar-primary" />
-                {text}
+                {t(text)}
               </li>
             ))}
           </ul>
@@ -665,7 +694,7 @@ function AuthPage() {
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-xs text-muted-foreground lg:visible">
             <Globe className="size-3.5" />
-            <span>Language</span>
+            <span>{t("Language")}</span>
           </div>
           <LanguageSelector
             selectedLanguage={selectedLanguage}
@@ -681,20 +710,25 @@ function AuthPage() {
             {view === "auth" && (
               <Tabs defaultValue="login">
                 <TabsList className="mb-6 grid w-full grid-cols-2">
-                  <TabsTrigger value="login">Sign in</TabsTrigger>
-                  <TabsTrigger value="register">Create workspace</TabsTrigger>
+                  <TabsTrigger value="login">{t("Sign in")}</TabsTrigger>
+                  <TabsTrigger value="register">{t("Create workspace")}</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="login">
-                  <h2 className="text-2xl font-semibold">Welcome</h2>
+                  <h2 className="text-2xl font-semibold">{t("Welcome")}</h2>
                   <p className="mb-6 text-sm text-muted-foreground">
-                    Sign in to your organization.
+                    {t("Sign in to your organization.")}
                   </p>
                   <form onSubmit={onLogin} className="space-y-4">
-                    <Field id="email" label="Email" type="email" autoComplete="email" />
+                    <Field
+                      id="email"
+                      label={t("Email")}
+                      type="email"
+                      autoComplete="email"
+                    />
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between">
-                        <Label htmlFor="password">Password</Label>
+                        <Label htmlFor="password">{t("Password")}</Label>
                         <button
                           type="button"
                           onClick={() => {
@@ -703,7 +737,7 @@ function AuthPage() {
                           }}
                           className="text-xs font-medium text-primary hover:underline"
                         >
-                          Forgot password?
+                          {t("Forgot password?")}
                         </button>
                       </div>
                       <Input
@@ -716,7 +750,7 @@ function AuthPage() {
                     </div>
                     <Button type="submit" className="w-full" disabled={login.isPending}>
                       {login.isPending && <Loader2 className="animate-spin" />}
-                      Sign in
+                      {t("Sign in")}
                     </Button>
                   </form>
 
@@ -724,26 +758,41 @@ function AuthPage() {
                 </TabsContent>
 
                 <TabsContent value="register">
-                  <h2 className="text-2xl font-semibold">Start a workspace</h2>
+                  <h2 className="text-2xl font-semibold">{t("Start a workspace")}</h2>
                   <p className="mb-6 text-sm text-muted-foreground">
-                    You&apos;ll be the owner of a new organization.
+                    {t("You'll be the owner of a new organization.")}
                   </p>
                   <form onSubmit={onRegister} className="space-y-4">
-                    <Field id="name" label="Your name" minLength={2} autoComplete="name" />
-                    <Field id="organizationName" label="Organization" minLength={2} />
-                    <Field id="r-email" name="email" label="Email" type="email" autoComplete="email" />
+                    <Field
+                      id="name"
+                      label={t("Your name")}
+                      minLength={2}
+                      autoComplete="name"
+                    />
+                    <Field
+                      id="organizationName"
+                      label={t("Organization")}
+                      minLength={2}
+                    />
+                    <Field
+                      id="r-email"
+                      name="email"
+                      label={t("Email")}
+                      type="email"
+                      autoComplete="email"
+                    />
                     <Field
                       id="r-password"
                       name="password"
-                      label="Password"
+                      label={t("Password")}
                       type="password"
                       minLength={10}
                       autoComplete="new-password"
-                      hint="At least 10 characters"
+                      hint={t("At least 10 characters")}
                     />
                     <Button type="submit" className="w-full" disabled={register.isPending}>
                       {register.isPending && <Loader2 className="animate-spin" />}
-                      Create workspace
+                      {t("Create workspace")}
                     </Button>
                   </form>
 
@@ -755,16 +804,18 @@ function AuthPage() {
             {view === "forgot" && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-2xl font-semibold">Forgot password</h2>
+                  <h2 className="text-2xl font-semibold">{t("Forgot password")}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Enter your account email and we will send a password reset link.
+                    {t("Enter your account email and we will send a password reset link.")}
                   </p>
                 </div>
 
                 {forgotSubmitted ? (
                   <div className="space-y-4 rounded-lg border bg-card p-4 text-sm">
                     <p className="text-foreground">
-                      If an account exists for that email address, a password reset link has been sent.
+                      {t(
+                        "If an account exists for that email address, a password reset link has been sent.",
+                      )}
                     </p>
                     <Button
                       type="button"
@@ -776,7 +827,7 @@ function AuthPage() {
                       }}
                     >
                       <ArrowLeft className="mr-2 size-4" />
-                      Back to sign in
+                      {t("Back to sign in")}
                     </Button>
                   </div>
                 ) : (
@@ -784,7 +835,7 @@ function AuthPage() {
                     <Field
                       id="forgot-email"
                       name="email"
-                      label="Email"
+                      label={t("Email")}
                       type="email"
                       autoComplete="email"
                     />
@@ -794,7 +845,7 @@ function AuthPage() {
                       disabled={forgotPassword.isPending}
                     >
                       {forgotPassword.isPending && <Loader2 className="animate-spin" />}
-                      Send reset link
+                      {t("Send reset link")}
                     </Button>
                     <Button
                       type="button"
@@ -803,7 +854,7 @@ function AuthPage() {
                       onClick={() => setView("auth")}
                     >
                       <ArrowLeft className="mr-2 size-4" />
-                      Back to sign in
+                      {t("Back to sign in")}
                     </Button>
                   </form>
                 )}
@@ -813,9 +864,9 @@ function AuthPage() {
             {view === "reset" && (
               <div className="space-y-6">
                 <div>
-                  <h2 className="text-2xl font-semibold">Reset password</h2>
+                  <h2 className="text-2xl font-semibold">{t("Reset password")}</h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Choose a new password for your account.
+                    {t("Choose a new password for your account.")}
                   </p>
                 </div>
 
@@ -823,16 +874,16 @@ function AuthPage() {
                   <Field
                     id="new-password"
                     name="newPassword"
-                    label="New password"
+                    label={t("New password")}
                     type="password"
                     minLength={10}
                     autoComplete="new-password"
-                    hint="At least 10 characters"
+                    hint={t("At least 10 characters")}
                   />
                   <Field
                     id="confirm-password"
                     name="confirmPassword"
-                    label="Confirm new password"
+                    label={t("Confirm new password")}
                     type="password"
                     minLength={10}
                     autoComplete="new-password"
@@ -843,7 +894,7 @@ function AuthPage() {
                     disabled={resetPassword.isPending}
                   >
                     {resetPassword.isPending && <Loader2 className="animate-spin" />}
-                    Update password
+                    {t("Update password")}
                   </Button>
                   <Button
                     type="button"
@@ -852,7 +903,7 @@ function AuthPage() {
                     onClick={() => setView("auth")}
                   >
                     <ArrowLeft className="mr-2 size-4" />
-                    Back to sign in
+                    {t("Back to sign in")}
                   </Button>
                 </form>
               </div>
@@ -879,5 +930,6 @@ function Field({
     </div>
   );
 }
+
 
 /* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */

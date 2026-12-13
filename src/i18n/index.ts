@@ -271,6 +271,7 @@ it: {
   "Microsoft SSO initialization failed": "Inizializzazione di Microsoft SSO non riuscita",
   "Microsoft authorization URL was not returned.": "L'URL di autorizzazione Microsoft non è stato restituito."
 },
+},
   },
 } as const;
 

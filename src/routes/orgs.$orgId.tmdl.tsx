@@ -1152,7 +1152,7 @@ function TmdlPage() {
                           onClick={() => setActiveTab('raw')}
                           className={`rounded-md px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activeTab === 'raw'
-                              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                              ? 'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
                               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >
@@ -1163,7 +1163,7 @@ function TmdlPage() {
                           onClick={() => setActiveTab('enriched')}
                           className={`rounded-md px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activeTab === 'enriched'
-                              ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
+                              ? 'rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60'
                               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >

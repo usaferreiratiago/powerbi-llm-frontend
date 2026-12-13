@@ -286,7 +286,6 @@ function SidebarBody({
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-56">
             <DropdownMenuLabel className="truncate font-mono text-xs font-normal">
-              {session.getApiUrl()}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem

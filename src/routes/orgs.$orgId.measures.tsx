@@ -31,6 +31,9 @@ const LIMITS = {
   targetTable: 200,
 } as const
 
+const PAGE_SIZE_OPTIONS = [10, 20, 50, 100] as const
+const DEFAULT_PAGE_SIZE = 20
+
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -485,6 +488,31 @@ function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
 
+function getPageNumbers(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1)
+  }
+
+  const pages: (number | 'ellipsis')[] = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+
+  if (start > 2) {
+    pages.push('ellipsis')
+  }
+
+  for (let page = start; page <= end; page += 1) {
+    pages.push(page)
+  }
+
+  if (end < totalPages - 1) {
+    pages.push('ellipsis')
+  }
+
+  pages.push(totalPages)
+  return pages
+}
+
 /* -------------------------------------------------------------------------- */
 /* Measures page                                                              */
 /* -------------------------------------------------------------------------- */
@@ -507,6 +535,9 @@ function MeasuresPage() {
   const [approvalFilter, setApprovalFilter] = useState<
     'all' | 'approved' | 'unapproved'
   >('all')
+
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
 
   const [editing, setEditing] = useState<Measure | 'new' | null>(null)
   const [importingTmdl, setImportingTmdl] = useState(false)
@@ -696,8 +727,12 @@ function MeasuresPage() {
   }, [toast])
 
   /* ------------------------------------------------------------------------ */
-  /* Filtering                                                                */
+  /* Filtering and pagination                                                 */
   /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    setPage(1)
+  }, [selectedModelId, search, approvalFilter, pageSize])
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -723,6 +758,24 @@ function MeasuresPage() {
       )
     })
   }, [measures, search, approvalFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [page, totalPages])
+
+  const paginatedMeasures = useMemo(() => {
+    const startIndex = (currentPage - 1) * pageSize
+    return filtered.slice(startIndex, startIndex + pageSize)
+  }, [filtered, currentPage, pageSize])
+
+  const rangeStart =
+    filtered.length === 0 ? 0 : (currentPage - 1) * pageSize + 1
+  const rangeEnd = Math.min(filtered.length, currentPage * pageSize)
 
   const upsertLocal = useCallback((saved: Measure) => {
     const normalized = normalizeMeasure(saved)
@@ -841,7 +894,7 @@ function MeasuresPage() {
         </label>
       </section>
 
-      {/* Search & approval filter */}
+      {/* Search, approval filter & page size */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-1 flex-wrap items-center gap-3">
           <input
@@ -852,7 +905,7 @@ function MeasuresPage() {
             aria-label="Search measures"
             className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           />
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
           <div className="flex gap-1.5" role="group" aria-label="Approval filter">
             {(
               [
@@ -878,10 +931,29 @@ function MeasuresPage() {
         </div>
 
         {!loading && !loadError && (
-          <span className="text-sm text-neutral-500">
-            {filtered.length} of {measures.length}{' '}
-            {measures.length === 1 ? 'measure' : 'measures'}
-          </span>
+          <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-500">
+            <label className="flex items-center gap-1.5 text-xs">
+              <span>Per page:</span>
+              <select
+                aria-label="Measures per page"
+                value={pageSize}
+                onChange={(event) => setPageSize(Number(event.target.value))}
+                className="rounded-md border border-neutral-300 bg-transparent px-2 py-1 text-xs text-neutral-800 focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-200"
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <span>
+              {filtered.length === 0
+                ? `0 of ${measures.length} ${measures.length === 1 ? 'measure' : 'measures'}`
+                : `${rangeStart}–${rangeEnd} of ${filtered.length} (${measures.length} total)`}
+            </span>
+          </div>
         )}
       </div>
 
@@ -964,104 +1036,185 @@ function MeasuresPage() {
           </p>
         )}
 
-      {!loading && !loadError && filtered.length > 0 && (
-        <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {filtered.map((item) => (
-            <li
-              key={item.id}
-              className="flex items-start justify-between gap-4 p-4"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="font-medium">{item.name}</h2>
+      {!loading && !loadError && paginatedMeasures.length > 0 && (
+        <>
+          <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+            {paginatedMeasures.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-start justify-between gap-4 p-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-medium">{item.name}</h2>
 
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                      item.approved
-                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                    }`}
-                  >
-                    {item.approved ? 'Approved' : 'Unapproved'}
-                  </span>
-                </div>
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        item.approved
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                      }`}
+                    >
+                      {item.approved ? 'Approved' : 'Unapproved'}
+                    </span>
+                  </div>
 
-                <pre className="mt-2 overflow-x-auto rounded-md bg-neutral-100 p-2.5 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
-                  {item.expression}
-                </pre>
+                  <pre className="mt-2 overflow-x-auto rounded-md bg-neutral-100 p-2.5 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                    {item.expression}
+                  </pre>
 
-                {item.businessDefinition && (
-                  <p className="mt-2 whitespace-pre-line text-sm text-neutral-700 dark:text-neutral-300">
-                    {item.businessDefinition}
-                  </p>
-                )}
-
-                {item.description &&
-                  item.description !== item.businessDefinition && (
-                    <p className="mt-1 whitespace-pre-line text-xs text-neutral-500 dark:text-neutral-400">
-                      {item.description}
+                  {item.businessDefinition && (
+                    <p className="mt-2 whitespace-pre-line text-sm text-neutral-700 dark:text-neutral-300">
+                      {item.businessDefinition}
                     </p>
                   )}
 
-                {item.synonyms.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {item.synonyms.map((synonym) => (
-                      <span
-                        key={synonym}
-                        className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
-                      >
-                        {synonym}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+                  {item.description &&
+                    item.description !== item.businessDefinition && (
+                      <p className="mt-1 whitespace-pre-line text-xs text-neutral-500 dark:text-neutral-400">
+                        {item.description}
+                      </p>
+                    )}
 
-              {(canEdit || canApprove || canDelete) && (
-                <div className="flex shrink-0 flex-wrap gap-2">
-                  {canApprove && (
-                    <button
-                      type="button"
-                      disabled={togglingApprovalId === item.id}
-                      onClick={() => void handleToggleApproval(item)}
-                      className={`rounded-md border px-3 py-1 text-sm disabled:opacity-50 ${
-                        item.approved
-                          ? 'border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300 dark:hover:bg-amber-950'
-                          : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950'
-                      }`}
-                    >
-                      {togglingApprovalId === item.id
-                        ? 'Updating...'
-                        : item.approved
-                          ? 'Revoke'
-                          : 'Approve'}
-                    </button>
-                  )}
-
-                  {canEdit && (
-                    <button
-                      type="button"
-                      onClick={() => setEditing(item)}
-                      className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
-                    >
-                      Edit
-                    </button>
-                  )}
-
-                  {canDelete && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleting(item)}
-                      className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
-                    >
-                      Delete
-                    </button>
+                  {item.synonyms.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {item.synonyms.map((synonym) => (
+                        <span
+                          key={synonym}
+                          className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                        >
+                          {synonym}
+                        </span>
+                      ))}
+                    </div>
                   )}
                 </div>
+
+                {(canEdit || canApprove || canDelete) && (
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    {canApprove && (
+                      <button
+                        type="button"
+                        disabled={togglingApprovalId === item.id}
+                        onClick={() => void handleToggleApproval(item)}
+                        className={`rounded-md border px-3 py-1 text-sm disabled:opacity-50 ${
+                          item.approved
+                            ? 'border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300 dark:hover:bg-amber-950'
+                            : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                        }`}
+                      >
+                        {togglingApprovalId === item.id
+                          ? 'Updating...'
+                          : item.approved
+                            ? 'Revoke'
+                            : 'Approve'}
+                      </button>
+                    )}
+
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => setEditing(item)}
+                        className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                      >
+                        Edit
+                      </button>
+                    )}
+
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleting(item)}
+                        className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                      >
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+
+          {/* Pagination controls */}
+          <nav
+            aria-label="Measures pagination"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"
+          >
+            <p className="text-xs text-neutral-500">
+              Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong>{' '}
+              ({filtered.length}{' '}
+              {filtered.length === 1 ? 'matching measure' : 'matching measures'})
+            </p>
+
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPage(1)}
+                disabled={currentPage <= 1}
+                aria-label="First page"
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                First
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                aria-label="Previous page"
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Previous
+              </button>
+
+              {getPageNumbers(currentPage, totalPages).map((entry, index) =>
+                entry === 'ellipsis' ? (
+                  <span
+                    key={`ellipsis-${index}`}
+                    className="px-2 py-1 text-xs text-neutral-400"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={entry}
+                    type="button"
+                    onClick={() => setPage(entry)}
+                    aria-current={entry === currentPage ? 'page' : undefined}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      entry === currentPage
+                        ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                        : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    {entry}
+                  </button>
+                ),
               )}
-            </li>
-          ))}
-        </ul>
+
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                aria-label="Next page"
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Next
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPage(totalPages)}
+                disabled={currentPage >= totalPages}
+                aria-label="Last page"
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                Last
+              </button>
+            </div>
+          </nav>
+        </>
       )}
 
       {editing && selectedModelId.trim() && (
@@ -1545,7 +1698,7 @@ function MeasureDialog({
               body: JSON.stringify(payload),
             },
           )
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       if (!isMounted.current) {
         return
       }

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 
 export const Route = createFileRoute('/orgs/$orgId/measures')({
   component: MeasuresPage,
@@ -28,6 +28,7 @@ const LIMITS = {
   description: 2000,
   businessDefinition: 2000,
   synonyms: 50,
+  targetTable: 200,
 } as const
 
 /* -------------------------------------------------------------------------- */
@@ -73,6 +74,21 @@ type Measure = {
   approved: boolean
   createdAt: string
   updatedAt: string
+}
+
+type ImportedMeasureSummary = {
+  id: string
+  name: string
+  action: 'created' | 'updated' | 'skipped'
+}
+
+type ImportTmdlResult = {
+  tableName: string
+  totalParsed: number
+  createdCount: number
+  updatedCount: number
+  skippedCount: number
+  items: ImportedMeasureSummary[]
 }
 
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
@@ -493,6 +509,7 @@ function MeasuresPage() {
   >('all')
 
   const [editing, setEditing] = useState<Measure | 'new' | null>(null)
+  const [importingTmdl, setImportingTmdl] = useState(false)
   const [deleting, setDeleting] = useState<Measure | null>(null)
   const [togglingApprovalId, setTogglingApprovalId] = useState<string | null>(
     null,
@@ -671,7 +688,7 @@ function MeasuresPage() {
 
     const timeout = window.setTimeout(() => {
       setToast(null)
-    }, 3500)
+    }, 4000)
 
     return () => {
       window.clearTimeout(timeout)
@@ -758,18 +775,32 @@ function MeasuresPage() {
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
             Manage DAX or semantic expressions, business definitions, and
-            synonyms for your semantic models. Editing a measure automatically
-            resets its approval status until re-approved.
+            synonyms for your semantic models. Import measures directly from a{' '}
+            <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-xs dark:bg-neutral-800">
+              _measure.tmdl
+            </code>{' '}
+            file or create them individually.
           </p>
         </div>
 
-        {canEdit && selectedModelId && (
-          <button
-            type="button"
-            onClick={() => setEditing('new')}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
-            + New measure
-          </button>
+        {canEdit && selectedModelId.trim() && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setImportingTmdl(true)}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              Import TMDL
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              + New measure
+            </button>
+          </div>
         )}
       </header>
 
@@ -821,7 +852,7 @@ function MeasuresPage() {
             aria-label="Search measures"
             className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           />
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           <div className="flex gap-1.5" role="group" aria-label="Approval filter">
             {(
               [
@@ -895,16 +926,31 @@ function MeasuresPage() {
             <p className="font-medium">No measures yet</p>
 
             <p className="mt-1 text-sm text-neutral-500">
-              Add your first semantic measure and expression for this model.
+              Import measures from a{' '}
+              <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-xs dark:bg-neutral-800">
+                _measure.tmdl
+              </code>{' '}
+              file or add your first semantic measure manually.
             </p>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
             {canEdit && (
-              <button
-                type="button"
-                onClick={() => setEditing('new')}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                + New measure
-              </button>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setImportingTmdl(true)}
+                  className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
+                >
+                  Import TMDL
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setEditing('new')}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  + New measure
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -945,16 +991,17 @@ function MeasuresPage() {
                 </pre>
 
                 {item.businessDefinition && (
-                  <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300">
+                  <p className="mt-2 whitespace-pre-line text-sm text-neutral-700 dark:text-neutral-300">
                     {item.businessDefinition}
                   </p>
                 )}
 
-                {item.description && (
-                  <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                    {item.description}
-                  </p>
-                )}
+                {item.description &&
+                  item.description !== item.businessDefinition && (
+                    <p className="mt-1 whitespace-pre-line text-xs text-neutral-500 dark:text-neutral-400">
+                      {item.description}
+                    </p>
+                  )}
 
                 {item.synonyms.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1017,7 +1064,7 @@ function MeasuresPage() {
         </ul>
       )}
 
-      {editing && selectedModelId && (
+      {editing && selectedModelId.trim() && (
         <MeasureDialog
           orgId={orgId}
           modelId={selectedModelId}
@@ -1035,7 +1082,22 @@ function MeasuresPage() {
         />
       )}
 
-      {deleting && selectedModelId && (
+      {importingTmdl && selectedModelId.trim() && (
+        <ImportTmdlDialog
+          orgId={orgId}
+          modelId={selectedModelId}
+          onClose={() => setImportingTmdl(false)}
+          onImported={(result) => {
+            setImportingTmdl(false)
+            void loadMeasures()
+            setToast(
+              `Imported ${result.totalParsed} measures from "${result.tableName}" (${result.createdCount} created, ${result.updatedCount} updated, ${result.skippedCount} skipped).`,
+            )
+          }}
+        />
+      )}
+
+      {deleting && selectedModelId.trim() && (
         <DeleteMeasureDialog
           orgId={orgId}
           modelId={selectedModelId}
@@ -1112,6 +1174,249 @@ function Modal({
         {children}
       </div>
     </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Import TMDL dialog                                                         */
+/* -------------------------------------------------------------------------- */
+
+function ImportTmdlDialog({
+  orgId,
+  modelId,
+  onClose,
+  onImported,
+}: {
+  orgId: string
+  modelId: string
+  onClose: () => void
+  onImported: (result: ImportTmdlResult) => void
+}) {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
+  const [tmdlContent, setTmdlContent] = useState('')
+  const [targetTable, setTargetTable] = useState('_measure')
+  const [overwriteExisting, setOverwriteExisting] = useState(true)
+  const [importing, setImporting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const isMounted = useRef(true)
+
+  useEffect(() => {
+    isMounted.current = true
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0] ?? null
+    setSelectedFile(file)
+    setError(null)
+  }
+
+  const handleClearFile = () => {
+    setSelectedFile(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (importing) {
+      return
+    }
+
+    const trimmedContent = tmdlContent.trim()
+    const trimmedTable = targetTable.trim() || '_measure'
+
+    if (!selectedFile && !trimmedContent) {
+      setError('Select a .tmdl file or paste TMDL content to import.')
+      return
+    }
+
+    if (trimmedTable.length > LIMITS.targetTable) {
+      setError(
+        `Target table name must be at most ${LIMITS.targetTable} characters.`,
+      )
+      return
+    }
+
+    setImporting(true)
+    setError(null)
+
+    try {
+      const endpoint = `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures/import-tmdl`
+
+      let result: ImportTmdlResult
+
+      if (selectedFile) {
+        const formData = new FormData()
+        formData.append('file', selectedFile)
+        formData.append('targetTable', trimmedTable)
+        formData.append('overwriteExisting', String(overwriteExisting))
+
+        if (trimmedContent) {
+          formData.append('tmdlContent', trimmedContent)
+        }
+
+        result = await request<ImportTmdlResult>(endpoint, {
+          method: 'POST',
+          body: formData,
+        })
+      } else {
+        result = await request<ImportTmdlResult>(endpoint, {
+          method: 'POST',
+          body: JSON.stringify({
+            tmdlContent: trimmedContent,
+            targetTable: trimmedTable,
+            overwriteExisting,
+          }),
+        })
+      }
+
+      if (!isMounted.current) {
+        return
+      }
+
+      onImported(result)
+    } catch (err) {
+      if (!isMounted.current) {
+        return
+      }
+
+      if (isApiError(err)) {
+        if (err.status === 401) {
+          setError(
+            'Authentication failed. Missing or expired access token. Please sign in again.',
+          )
+        } else if (err.status === 403) {
+          setError('You do not have permission to import measures.')
+        } else {
+          setError(err.message)
+        }
+      } else {
+        setError('An unexpected error occurred while importing TMDL measures.')
+      }
+
+      setImporting(false)
+    }
+  }
+
+  return (
+    <Modal
+      title="Import measures from TMDL"
+      onClose={onClose}
+      disabled={importing}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <div className="block text-sm">
+          <span className="mb-1 block font-medium">
+            TMDL File (<code className="font-mono text-xs">_measure.tmdl</code>)
+          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".tmdl,.txt,text/plain"
+              onChange={handleFileChange}
+              disabled={importing}
+              className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-transparent file:px-3 file:py-1.5 file:text-sm file:font-medium hover:file:bg-neutral-100 dark:text-neutral-300 dark:file:border-neutral-700 dark:hover:file:bg-neutral-800"
+            />
+
+            {selectedFile && (
+              <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
+                <span>
+                  Selected: <strong>{selectedFile.name}</strong> (
+                  {Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearFile}
+                  disabled={importing}
+                  className="underline hover:text-neutral-900 dark:hover:text-neutral-100"
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            Or Paste Raw TMDL Content
+          </span>
+          <textarea
+            value={tmdlContent}
+            onChange={(event) => {
+              setTmdlContent(event.target.value)
+              if (error) setError(null)
+            }}
+            rows={6}
+            disabled={importing}
+            placeholder={`table _measure\n\tmeasure 'Total Sales' = SUM(Sales[Amount])\n\t\tformatString: "$#,0.00"\n\t\tannotation Description = "Total sales amount"\n\t\tannotation Synonyms = "Revenue, Gross Sales"`}
+            className={`${fieldClass} font-mono text-xs`}
+          />
+        </label>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">Target Table Name</span>
+            <input
+              value={targetTable}
+              onChange={(event) => setTargetTable(event.target.value)}
+              maxLength={LIMITS.targetTable}
+              disabled={importing}
+              placeholder="_measure"
+              className={`${fieldClass} font-mono`}
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center gap-2 pt-6 text-sm">
+            <input
+              type="checkbox"
+              checked={overwriteExisting}
+              onChange={(event) => setOverwriteExisting(event.target.checked)}
+              disabled={importing}
+              className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700"
+            />
+            <span>Overwrite existing measures with same name</span>
+          </label>
+        </div>
+
+        {error && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={importing}
+            className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            Cancel
+          </button>
+
+          <button
+            type="submit"
+            disabled={importing}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {importing ? 'Importing...' : 'Import measures'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -1391,7 +1696,8 @@ function MeasureDialog({
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
             {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
           </button>
         </div>

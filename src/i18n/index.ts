@@ -208,7 +208,7 @@ pt: {
 },
 it: {
     translation: {
-  "Sign in — Ledger": "Accedi — Ledger",
+      "Sign in — Ledger": "Accedi — Ledger",
   "Sign in to govern your Power BI semantic models, measures and glossary.": "Accedi per gestire i tuoi modelli semantici, le misure e il glossario di Power BI.",
   "Semantic governance and LLM-ready context for Power BI.": "Governance semantica e contesto pronto per LLM per Power BI.",
   "Approval workflow — editing a measure revokes its approval": "Flusso di approvazione: la modifica di una misura ne revoca l'approvazione",
@@ -270,8 +270,7 @@ it: {
   "Request completed successfully.": "Richiesta completata correttamente.",
   "Microsoft SSO initialization failed": "Inizializzazione di Microsoft SSO non riuscita",
   "Microsoft authorization URL was not returned.": "L'URL di autorizzazione Microsoft non è stato restituito."
-},
-},
+    },
   },
 } as const;
 

@@ -41,6 +41,13 @@ const LIMITS = {
 type AiProvider = 'CLAUDE' | 'GEMINI' | 'OPENAI' | 'DEEPSEEK'
 type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
 
+type CreatedGlossaryTermSummary = {
+  id: string
+  term: string
+  definition: string
+  synonyms: string[]
+}
+
 type TmdlDocument = {
   id: string
   organizationId: string
@@ -52,11 +59,13 @@ type TmdlDocument = {
   status: string
   createdAt: string
   updatedAt: string
+  createdGlossaryTermsCount?: number
+  createdGlossaryTerms?: CreatedGlossaryTermSummary[]
 }
 
 type GlossaryTerm = {
   id: string
-  organizationId: string
+  organizationId?: string
   term: string
   definition: string
   synonyms: string[]
@@ -406,6 +415,9 @@ function TmdlPage() {
   const [activeTab, setActiveTab] = useState<'enriched' | 'raw'>('enriched')
 
   const [glossaryTerms, setGlossaryTerms] = useState<GlossaryTerm[]>([])
+  const [lastSyncedTerms, setLastSyncedTerms] = useState<
+    CreatedGlossaryTermSummary[]
+  >([])
 
   // Upload / store raw TMDL form
   const [name, setName] = useState('')
@@ -416,6 +428,7 @@ function TmdlPage() {
   // Enrichment controls
   const [providerOverride, setProviderOverride] = useState<string>('')
   const [useAi, setUseAi] = useState(true)
+  const [syncToGlossary, setSyncToGlossary] = useState(true)
   const [enrichmentStatus, setEnrichmentStatus] = useState(
     'Enriched - AI + Glossary',
   )
@@ -566,7 +579,7 @@ function TmdlPage() {
     }
     const timeout = window.setTimeout(() => {
       setToast(null)
-    }, 3500)
+    }, 4000)
     return () => {
       window.clearTimeout(timeout)
     }
@@ -658,6 +671,7 @@ function TmdlPage() {
 
     setEnriching(true)
     setEnrichError(null)
+    setLastSyncedTerms([])
 
     try {
       const updated = await request<TmdlDocument>(
@@ -665,8 +679,11 @@ function TmdlPage() {
         {
           method: 'POST',
           body: JSON.stringify({
-            ...(providerOverride ? { provider: providerOverride as AiProvider } : {}),
+            ...(providerOverride
+              ? { provider: providerOverride as AiProvider }
+              : {}),
             useAi,
+            syncToGlossary: useAi ? syncToGlossary : false,
             enrichmentStatus:
               enrichmentStatus.trim() || 'Enriched - AI + Glossary',
             ...(instructions.trim()
@@ -679,8 +696,34 @@ function TmdlPage() {
       setDocuments((prev) =>
         prev.map((item) => (item.id === updated.id ? updated : item)),
       )
+
+      const newlyCreated = Array.isArray(updated.createdGlossaryTerms)
+        ? updated.createdGlossaryTerms
+        : []
+
+      if (newlyCreated.length > 0) {
+        setLastSyncedTerms(newlyCreated)
+        setGlossaryTerms((prev) => {
+          const existingIds = new Set(prev.map((item) => item.id))
+          const additions: GlossaryTerm[] = newlyCreated
+            .filter((item) => !existingIds.has(item.id))
+            .map((item) => ({
+              id: item.id,
+              organizationId: orgId,
+              term: item.term,
+              definition: item.definition,
+              synonyms: item.synonyms,
+            }))
+          return [...prev, ...additions]
+        })
+      }
+
       setActiveTab('enriched')
-      setToast(`Enriched "${updated.name}" with AI & Glossary.`)
+      setToast(
+        newlyCreated.length > 0
+          ? `Enriched "${updated.name}" and added ${newlyCreated.length} new term(s) to Glossary.`
+          : `Enriched "${updated.name}" with AI & Glossary.`,
+      )
     } catch (error) {
       if (isApiError(error)) {
         setEnrichError(error.message)
@@ -707,6 +750,7 @@ function TmdlPage() {
         const remaining = prev.filter((item) => item.id !== doc.id)
         if (selectedDocId === doc.id) {
           setSelectedDocId(remaining[0]?.id ?? null)
+          setLastSyncedTerms([])
         }
         return remaining
       })
@@ -761,9 +805,9 @@ function TmdlPage() {
             Power BI TMDL Storage & Enrichment
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Store original unannotated Power BI TMDL definitions and generate
-            enriched TMDL files combining your organization glossary (terms,
-            definitions, synonyms) with AI annotations.
+            Store original unannotated Power BI TMDL definitions, enrich them
+            using your organization glossary and AI, and automatically register
+            newly discovered terms into the Glossary database.
           </p>
         </div>
 
@@ -812,7 +856,7 @@ function TmdlPage() {
                   glossary and AI annotations.
                 </p>
               </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -878,7 +922,8 @@ function TmdlPage() {
                 <button
                   type="submit"
                   disabled={creating}
-                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
                   {creating ? 'Storing...' : 'Store original TMDL'}
                 </button>
               </div>
@@ -913,7 +958,10 @@ function TmdlPage() {
                         <div className="flex items-start justify-between gap-2">
                           <button
                             type="button"
-                            onClick={() => setSelectedDocId(doc.id)}
+                            onClick={() => {
+                              setSelectedDocId(doc.id)
+                              setLastSyncedTerms([])
+                            }}
                             className="text-left"
                           >
                             <p className="text-sm font-semibold">{doc.name}</p>
@@ -970,22 +1018,24 @@ function TmdlPage() {
                         </h2>
                         <p className="text-xs text-neutral-500">
                           Merges glossary terms, definitions, and synonyms with
-                          AI annotations.
+                          AI annotations and persists new terms into the
+                          Glossary.
                         </p>
                       </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
                       {canEdit && (
                         <button
                           type="button"
                           disabled={enriching}
                           onClick={() => void handleEnrich()}
-                          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                        >
                           {enriching ? 'Enriching...' : 'Enrich TMDL'}
                         </button>
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="block text-xs">
                         <span className="mb-1 block font-medium">
                           AI Provider Override
@@ -1021,7 +1071,7 @@ function TmdlPage() {
                         />
                       </label>
 
-                      <div className="flex items-end pb-2">
+                      <div className="flex flex-wrap items-center gap-6 pt-1 sm:col-span-2">
                         <label className="flex items-center gap-2 text-xs">
                           <input
                             type="checkbox"
@@ -1032,9 +1082,22 @@ function TmdlPage() {
                           />
                           <span>Include AI model annotations</span>
                         </label>
+
+                        <label className="flex items-center gap-2 text-xs">
+                          <input
+                            type="checkbox"
+                            checked={useAi && syncToGlossary}
+                            disabled={!canEdit || enriching || !useAi}
+                            onChange={(event) =>
+                              setSyncToGlossary(event.target.checked)
+                            }
+                            className="h-4 w-4 rounded border-neutral-300"
+                          />
+                          <span>Save new AI terms to Glossary</span>
+                        </label>
                       </div>
 
-                      <label className="block text-xs sm:col-span-3">
+                      <label className="block text-xs sm:col-span-2">
                         <span className="mb-1 block font-medium">
                           Optional Enrichment Instructions
                         </span>
@@ -1050,6 +1113,25 @@ function TmdlPage() {
                         />
                       </label>
                     </div>
+
+                    {lastSyncedTerms.length > 0 && (
+                      <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
+                        <p className="font-medium">
+                          Added {lastSyncedTerms.length} new term(s) to the
+                          organization Glossary:
+                        </p>
+                        <ul className="mt-1 list-inside list-disc space-y-0.5">
+                          {lastSyncedTerms.map((item) => (
+                            <li key={item.id}>
+                              <span className="font-mono font-semibold">
+                                {item.term}
+                              </span>
+                              : {item.definition}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
 
                     {enrichError && (
                       <p
@@ -1068,21 +1150,21 @@ function TmdlPage() {
                         <button
                           type="button"
                           onClick={() => setActiveTab('raw')}
-                          className={`rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`rounded-md px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activeTab === 'raw'
                               ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
-                              : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                              : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >
                           Original Raw TMDL
                         </button>
-                                                <button
+                        <button
                           type="button"
                           onClick={() => setActiveTab('enriched')}
-                          className={`rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          className={`rounded-md px-4 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                             activeTab === 'enriched'
                               ? 'bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900'
-                              : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                              : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >
                           Enriched TMDL

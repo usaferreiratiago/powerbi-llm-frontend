@@ -77,7 +77,7 @@ const LanguageSelectorComponent = () => {
             <div className="flex items-center gap-3 flex-1">
               {/* Bandeira no dropdown - sempre visível */}
               <span 
-                className="text-xl leading-none min-w-[24px]" 
+                className="text-xl leading-none min-w-6" 
                 role="img" 
                 aria-label={`${language.name} - ${language.country}`}
               >
@@ -96,7 +96,7 @@ const LanguageSelectorComponent = () => {
             
             {/* Indicador de idioma selecionado */}
             {i18n.language === language.code && (
-              <Check className="h-4 w-4 text-primary ml-2 flex-shrink-0" />
+              <Check className="h-4 w-4 text-primary ml-2 shrink-0" />
             )}
           </DropdownMenuItem>
         ))}

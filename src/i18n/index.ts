@@ -367,7 +367,7 @@ const resources = {
     "Semantic Model": "Semantic Model",
     "Prompts & TMDL": "Prompts & TMDL",
     "Impact & Effectiveness": "Impact & Effectiveness",
-    "Accuracy Drill-Down": "Accuracy Drill-Down",s
+    "Accuracy Drill-Down": "Accuracy Drill-Down",
     "An unexpected error occurred while loading dashboard data.": "An unexpected error occurred while loading dashboard data.",
     "Semantic Model Monitor": "Semantic Model Monitor",
     "Generated PBIP bundle \"{{projectName}}\".": "Generated PBIP bundle \"{{projectName}}\".",

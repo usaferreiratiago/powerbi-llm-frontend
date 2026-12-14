@@ -45,7 +45,6 @@ const LIMITS = {
 const CHAT_PROVIDERS = ['auto', 'gemini', 'claude', 'openai'] as const
 type ChatProvider = (typeof CHAT_PROVIDERS)[number]
 
-
 const STARTER_QUESTIONS = [
   'Which measures are defined across my TMDL files and what are their DAX expressions?',
   'Which tables or columns are missing business descriptions or synonyms?',

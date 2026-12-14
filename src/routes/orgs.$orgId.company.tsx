@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.company.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type FormEvent,
 } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/company')({
-  component: CompanyPage,
+  component: CompanyRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -47,6 +54,11 @@ const ACCEPTED_LOGO_MIME_TYPES = new Set([
 
 const LOGO_URL_OR_DATA_URI_REGEX =
   /^(https?:\/\/[^\s/$.?#].[^\s]*|data:image\/(png|jpeg|jpg|webp|svg\+xml|gif);base64,[A-Za-z0-9+/=]+)$/i
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -372,7 +384,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -380,7 +394,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -399,7 +413,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -451,7 +468,7 @@ function formatTimestamp(iso: string | null): string | null {
     return null
   }
 
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(i18n.resolvedLanguage || undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
   })
@@ -482,7 +499,22 @@ function isApiError(error: unknown): error is ApiError {
 /* Company page                                                               */
 /* -------------------------------------------------------------------------- */
 
+function CompanyRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <CompanyPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function CompanyPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [profile, setProfile] = useState<CompanyProfile | null>(null)
@@ -496,7 +528,7 @@ function CompanyPage() {
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
   const [logoPreviewFailed, setLogoPreviewFailed] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setStatusToast] = useState<string | null>(null)
 
   const requestId = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -587,20 +619,24 @@ function CompanyPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to view company information for this organization.',
+            t(
+              'You do not have permission to view company information for this organization.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization was not found.')
+          setLoadError(t('Organization was not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
         setLoadError(
-          'An unexpected error occurred while loading company details.',
+          t('An unexpected error occurred while loading company details.'),
         )
       }
     } finally {
@@ -608,7 +644,7 @@ function CompanyPage() {
         setLoading(false)
       }
     }
-  }, [orgId])
+  }, [orgId, t])
 
   useEffect(() => {
     void loadCompany()
@@ -619,18 +655,18 @@ function CompanyPage() {
   }, [loadCompany])
 
   useEffect(() => {
-    if (!toast) {
+    if (!statusToast) {
       return
     }
 
     const timeout = window.setTimeout(() => {
-      setToast(null)
+      setStatusToast(null)
     }, 3500)
 
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [statusToast])
 
   const isDirty = useMemo(() => {
     if (!profile) {
@@ -659,13 +695,15 @@ function CompanyPage() {
 
     if (!ACCEPTED_LOGO_MIME_TYPES.has(file.type)) {
       setFormError(
-        'Unsupported logo format. Please upload a PNG, JPEG, WebP, SVG, or GIF image.',
+        t(
+          'Unsupported logo format. Please upload a PNG, JPEG, WebP, SVG, or GIF image.',
+        ),
       )
       return
     }
 
     if (file.size > LIMITS.logoFileBytes) {
-      setFormError('Logo image file must be smaller than 1.2 MB.')
+      setFormError(t('Logo image file must be smaller than 1.2 MB.'))
       return
     }
 
@@ -673,13 +711,13 @@ function CompanyPage() {
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : ''
       if (!result) {
-        setFormError('Failed to read the selected logo image.')
+        setFormError(t('Failed to read the selected logo image.'))
         return
       }
 
       if (result.length > LIMITS.logoUrl) {
         setFormError(
-          'Encoded logo image exceeds the maximum allowed payload size.',
+          t('Encoded logo image exceeds the maximum allowed payload size.'),
         )
         return
       }
@@ -689,7 +727,7 @@ function CompanyPage() {
       setForm((previous) => ({ ...previous, logoUrl: result }))
     }
     reader.onerror = () => {
-      setFormError('Unable to read the selected logo file.')
+      setFormError(t('Unable to read the selected logo file.'))
     }
     reader.readAsDataURL(file)
   }
@@ -725,23 +763,29 @@ function CompanyPage() {
     const trimmedDescription = form.description.trim()
 
     if (!trimmedName) {
-      setFormError('Company name is required.')
+      setFormError(t('Company name is required.'))
       return
     }
 
     if (trimmedName.length > LIMITS.name) {
-      setFormError(`Company name must be at most ${LIMITS.name} characters.`)
+      setFormError(
+        t('Company name must be at most {{max}} characters.', {
+          max: LIMITS.name,
+        }),
+      )
       return
     }
 
     if (trimmedLogo) {
       if (trimmedLogo.length > LIMITS.logoUrl) {
-        setFormError('Logo URL or data URI exceeds maximum length.')
+        setFormError(t('Logo URL or data URI exceeds maximum length.'))
         return
       }
       if (!LOGO_URL_OR_DATA_URI_REGEX.test(trimmedLogo)) {
         setFormError(
-          'Logo must be a valid HTTP/HTTPS URL or an uploaded PNG, JPEG, WebP, SVG, or GIF image.',
+          t(
+            'Logo must be a valid HTTP/HTTPS URL or an uploaded PNG, JPEG, WebP, SVG, or GIF image.',
+          ),
         )
         return
       }
@@ -749,33 +793,45 @@ function CompanyPage() {
 
     if (trimmedLegalName.length > LIMITS.legalName) {
       setFormError(
-        `Legal name must be at most ${LIMITS.legalName} characters.`,
+        t('Legal name must be at most {{max}} characters.', {
+          max: LIMITS.legalName,
+        }),
       )
       return
     }
 
     if (trimmedWebsite.length > LIMITS.website) {
       setFormError(
-        `Website URL must be at most ${LIMITS.website} characters.`,
+        t('Website URL must be at most {{max}} characters.', {
+          max: LIMITS.website,
+        }),
       )
       return
     }
 
     if (trimmedIndustry.length > LIMITS.industry) {
-      setFormError(`Industry must be at most ${LIMITS.industry} characters.`)
+      setFormError(
+        t('Industry must be at most {{max}} characters.', {
+          max: LIMITS.industry,
+        }),
+      )
       return
     }
 
     if (trimmedTaxId.length > LIMITS.taxId) {
       setFormError(
-        `Tax / registration ID must be at most ${LIMITS.taxId} characters.`,
+        t('Tax / registration ID must be at most {{max}} characters.', {
+          max: LIMITS.taxId,
+        }),
       )
       return
     }
 
     if (trimmedDescription.length > LIMITS.description) {
       setFormError(
-        `Description must be at most ${LIMITS.description} characters.`,
+        t('Description must be at most {{max}} characters.', {
+          max: LIMITS.description,
+        }),
       )
       return
     }
@@ -803,22 +859,28 @@ function CompanyPage() {
       setProfile(saved)
       setForm(profileToForm(saved))
       setLogoPreviewFailed(false)
-      setToast('Company profile saved.')
+      setStatusToast(t('Company profile saved.'))
     } catch (error) {
       if (isApiError(error)) {
         if (error.status === 401) {
           setFormError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setFormError(
-            'Administrator access is required to update company settings.',
+            t(
+              'Administrator access is required to update company settings.',
+            ),
           )
         } else {
           setFormError(error.message)
         }
       } else {
-        setFormError('An unexpected error occurred while saving company info.')
+        setFormError(
+          t('An unexpected error occurred while saving company info.'),
+        )
       }
     } finally {
       setSaving(false)
@@ -836,24 +898,28 @@ function CompanyPage() {
     <main className="mx-auto max-w-4xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Company Profile</h1>
+          <h1 className="text-2xl font-semibold">{t('Company Profile')}</h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Configure your company name, brand logo, and corporate details for
-            this organization.
+            {t(
+              'Configure your company name, brand logo, and corporate details for this organization.',
+            )}
           </p>
         </div>
 
-        {lastUpdatedText && (
-          <span className="text-xs text-neutral-500">
-            Last updated: {lastUpdatedText}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {lastUpdatedText && (
+            <span className="text-xs text-neutral-500">
+              {t('Last updated')}: {lastUpdatedText}
+            </span>
+          )}
+          <LanguageCookieSwitcher showLabel align="right" />
+        </div>
       </header>
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading company profile...
+          {t('Loading company profile...')}
         </p>
       )}
 
@@ -869,23 +935,25 @@ function CompanyPage() {
             onClick={() => void loadCompany()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       {!loading && !loadError && profile && (
         <div className="space-y-6">
           {/* Live Brand Preview Card */}
           <section
-            aria-label="Company brand preview"
+            aria-label={t('Company brand preview')}
             className="flex flex-wrap items-center gap-6 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
           >
             <div className="flex h-28 w-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100 p-2 sm:h-32 sm:w-32 dark:border-neutral-700 dark:bg-neutral-800">
               {showImagePreview ? (
                 <img
                   src={trimmedLogoPreview}
-                  alt={`${form.name.trim() || 'Company'} logo`}
+                  alt={t('{{name}} logo', {
+                    name: form.name.trim() || t('Company'),
+                  })}
                   onError={() => setLogoPreviewFailed(true)}
                   className="h-full w-full object-contain"
                 />
@@ -898,7 +966,7 @@ function CompanyPage() {
 
             <div className="min-w-0 flex-1">
               <h2 className="truncate text-xl font-semibold">
-                {form.name.trim() || 'Company Name'}
+                {form.name.trim() || t('Company Name')}
               </h2>
 
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-neutral-600 dark:text-neutral-400">
@@ -919,8 +987,9 @@ function CompanyPage() {
 
           {!canManage && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              You have read-only access. Organization administrators or owners
-              can edit company information.
+              {t(
+                'You have read-only access. Organization administrators or owners can edit company information.',
+              )}
             </div>
           )}
 
@@ -931,7 +1000,9 @@ function CompanyPage() {
           >
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Company Name *</span>
+                <span className="mb-1 block font-medium">
+                  {t('Company Name *')}
+                </span>
                 <input
                   value={form.name}
                   onChange={(event) =>
@@ -942,7 +1013,7 @@ function CompanyPage() {
                   }
                   maxLength={LIMITS.name}
                   disabled={!canManage || saving}
-                  placeholder="Acme Data Governance"
+                  placeholder={t('Acme Data Governance')}
                   required
                   className={fieldClass}
                 />
@@ -952,7 +1023,7 @@ function CompanyPage() {
               <div className="space-y-2 sm:col-span-2">
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">
-                    Company Logo (URL or Uploaded Image)
+                    {t('Company Logo (URL or Uploaded Image)')}
                   </span>
                   <input
                     value={
@@ -970,7 +1041,9 @@ function CompanyPage() {
                     disabled={!canManage || saving}
                     placeholder={
                       form.logoUrl.startsWith('data:image/')
-                        ? 'Uploaded image selected (paste a URL here to replace)'
+                        ? t(
+                            'Uploaded image selected (paste a URL here to replace)',
+                          )
                         : 'https://example.com/logo.png'
                     }
                     className={fieldClass}
@@ -993,7 +1066,7 @@ function CompanyPage() {
                       onClick={() => fileInputRef.current?.click()}
                       className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     >
-                      Upload logo image
+                      {t('Upload logo image')}
                     </button>
 
                     {trimmedLogoPreview && (
@@ -1003,26 +1076,29 @@ function CompanyPage() {
                         onClick={handleClearLogo}
                         className="rounded-md border border-red-300 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                       >
-                        Remove logo
+                        {t('Remove logo')}
                       </button>
                     )}
 
                     <span className="text-xs text-neutral-500">
-                      PNG, JPEG, WebP, SVG, or GIF up to 1.2 MB.
+                      {t('PNG, JPEG, WebP, SVG, or GIF up to 1.2 MB.')}
                     </span>
                   </div>
                 )}
 
                 {logoPreviewFailed && trimmedLogoPreview && (
                   <p className="text-xs text-amber-600 dark:text-amber-400">
-                    The logo preview could not be rendered from this URL. Verify
-                    that the image URL is publicly accessible.
+                    {t(
+                      'The logo preview could not be rendered from this URL. Verify that the image URL is publicly accessible.',
+                    )}
                   </p>
                 )}
               </div>
 
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Legal Entity Name</span>
+                <span className="mb-1 block font-medium">
+                  {t('Legal Entity Name')}
+                </span>
                 <input
                   value={form.legalName}
                   onChange={(event) =>
@@ -1033,13 +1109,13 @@ function CompanyPage() {
                   }
                   maxLength={LIMITS.legalName}
                   disabled={!canManage || saving}
-                  placeholder="Acme Data Governance Ltd."
+                  placeholder={t('Acme Data Governance Ltd.')}
                   className={fieldClass}
                 />
               </label>
 
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Industry</span>
+                <span className="mb-1 block font-medium">{t('Industry')}</span>
                 <input
                   value={form.industry}
                   onChange={(event) =>
@@ -1050,13 +1126,13 @@ function CompanyPage() {
                   }
                   maxLength={LIMITS.industry}
                   disabled={!canManage || saving}
-                  placeholder="Enterprise Analytics & AI"
+                  placeholder={t('Enterprise Analytics & AI')}
                   className={fieldClass}
                 />
               </label>
 
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Website</span>
+                <span className="mb-1 block font-medium">{t('Website')}</span>
                 <input
                   value={form.website}
                   onChange={(event) =>
@@ -1074,7 +1150,7 @@ function CompanyPage() {
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
-                  Tax / Registration ID
+                  {t('Tax / Registration ID')}
                 </span>
                 <input
                   value={form.taxId}
@@ -1092,7 +1168,9 @@ function CompanyPage() {
               </label>
 
               <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Description</span>
+                <span className="mb-1 block font-medium">
+                  {t('Description')}
+                </span>
                 <textarea
                   rows={3}
                   value={form.description}
@@ -1104,7 +1182,9 @@ function CompanyPage() {
                   }
                   maxLength={LIMITS.description}
                   disabled={!canManage || saving}
-                  placeholder="Brief overview of your company and analytics governance scope."
+                  placeholder={t(
+                    'Brief overview of your company and analytics governance scope.',
+                  )}
                   className={fieldClass}
                 />
               </label>
@@ -1124,7 +1204,7 @@ function CompanyPage() {
                   onClick={handleReset}
                   className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                 >
-                  Discard changes
+                  {t('Discard changes')}
                 </button>
 
                 <button
@@ -1132,7 +1212,7 @@ function CompanyPage() {
                   disabled={saving}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {saving ? 'Saving...' : 'Save company profile'}
+                  {saving ? t('Saving...') : t('Save company profile')}
                 </button>
               </div>
             )}
@@ -1140,12 +1220,12 @@ function CompanyPage() {
         </div>
       )}
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>

@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.dashboard.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
 } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/dashboard')({
-  component: DashboardPage,
+  component: DashboardRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -40,6 +46,11 @@ const DEFAULT_PAGES = [
   'Impact & Effectiveness',
   'Accuracy Drill-Down',
 ] as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -356,7 +367,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -364,7 +377,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
     return undefined as T
@@ -377,7 +390,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
 
@@ -392,7 +408,22 @@ function isApiError(error: unknown): error is ApiError {
 /* Dashboard Page                                                             */
 /* -------------------------------------------------------------------------- */
 
+function DashboardRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <DashboardPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function DashboardPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'RAW' | 'ENRICHED'>(
@@ -423,7 +454,7 @@ function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [exporting, setExporting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setStatusToast] = useState<string | null>(null)
 
   const requestId = useRef(0)
 
@@ -459,7 +490,7 @@ function DashboardPage() {
         setErrorMessage(error.message)
       } else {
         setErrorMessage(
-          'An unexpected error occurred while loading dashboard data.',
+          t('An unexpected error occurred while loading dashboard data.'),
         )
       }
     } finally {
@@ -474,6 +505,7 @@ function DashboardPage() {
     completenessWeight,
     manualReviewWeight,
     readinessWeight,
+    t,
   ])
 
   useEffect(() => {
@@ -484,16 +516,16 @@ function DashboardPage() {
   }, [fetchSummary])
 
   useEffect(() => {
-    if (!toast) {
+    if (!statusToast) {
       return
     }
     const timeout = window.setTimeout(() => {
-      setToast(null)
+      setStatusToast(null)
     }, 3500)
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [statusToast])
 
   const togglePage = (page: string) => {
     setSelectedPages((prev) =>
@@ -523,13 +555,14 @@ function DashboardPage() {
     setErrorMessage(null)
 
     try {
+      const resolvedTitle = reportTitle.trim() || t('Semantic Model Monitor')
       const bundle = await request<GeneratedPbipBundle>(
         `/organizations/${encodeURIComponent(orgId)}/dashboard/export-pbip`,
         {
           method: 'POST',
           body: JSON.stringify({
             format: 'json',
-            title: reportTitle.trim() || 'Semantic Model Monitor',
+            title: resolvedTitle,
             pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
             ...(semanticModelId.trim()
               ? { semanticModelId: semanticModelId.trim() }
@@ -544,12 +577,16 @@ function DashboardPage() {
       setPbipBundle(bundle)
       const fileKeys = Object.keys(bundle.files)
       setSelectedBundleFile(fileKeys[0] ?? null)
-      setToast(`Generated PBIP bundle "${bundle.projectName}".`)
+      setStatusToast(
+        t('Generated PBIP bundle "{{projectName}}".', {
+          projectName: bundle.projectName,
+        }),
+      )
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Failed to generate PBIP dashboard bundle.')
+        setErrorMessage(t('Failed to generate PBIP dashboard bundle.'))
       }
     } finally {
       setExporting(false)
@@ -564,6 +601,7 @@ function DashboardPage() {
     setErrorMessage(null)
 
     try {
+      const resolvedTitle = reportTitle.trim() || t('Semantic Model Monitor')
       const token = getToken()
       const headers = new Headers({
         'Content-Type': 'application/json',
@@ -581,7 +619,7 @@ function DashboardPage() {
           credentials: token ? 'omit' : 'include',
           body: JSON.stringify({
             format: 'zip',
-            title: reportTitle.trim() || 'Semantic Model Monitor',
+            title: resolvedTitle,
             pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
             ...(semanticModelId.trim()
               ? { semanticModelId: semanticModelId.trim() }
@@ -594,12 +632,15 @@ function DashboardPage() {
       )
 
       if (!response.ok) {
-        throw new ApiError(response.status, 'Failed to download PBIP zip.')
+        throw new ApiError(
+          response.status,
+          t('Failed to download PBIP zip.'),
+        )
       }
 
       const blob = await response.blob()
       const safeName =
-        (reportTitle.trim() || 'Semantic Model Monitor')
+        resolvedTitle
           .replace(/[^A-Za-z0-9_-]+/g, '_')
           .replace(/^_+|_+$/g, '') || 'Semantic_Model_Monitor'
 
@@ -609,12 +650,12 @@ function DashboardPage() {
       link.download = `${safeName}.zip`
       link.click()
       URL.revokeObjectURL(url)
-      setToast(`Downloaded ${safeName}.zip`)
+      setStatusToast(t('Downloaded {{fileName}}', { fileName: `${safeName}.zip` }))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Failed to download PBIP zip archive.')
+        setErrorMessage(t('Failed to download PBIP zip archive.'))
       }
     } finally {
       setExporting(false)
@@ -652,23 +693,24 @@ function DashboardPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">
-            Semantic Model Governance Dashboard
+            {t('Semantic Model Governance Dashboard')}
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Monitor TMDL metadata completeness, readiness, and MCP readiness
-            score natively from your organization data, customize scoring
-            weights, and generate default Power BI (.pbip) project bundles.
+            {t(
+              'Monitor TMDL metadata completeness, readiness, and MCP readiness score natively from your organization data, customize scoring weights, and generate default Power BI (.pbip) project bundles.',
+            )}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
           <button
             type="button"
             onClick={() => void fetchSummary()}
             disabled={loading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
-            {loading ? 'Refreshing...' : 'Refresh Summary'}
+            {loading ? t('Refreshing...') : t('Refresh Summary')}
           </button>
           <button
             type="button"
@@ -676,7 +718,7 @@ function DashboardPage() {
             disabled={exporting}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {exporting ? 'Generating PBIP...' : 'Generate Default PBIP'}
+            {exporting ? t('Generating PBIP...') : t('Generate Default PBIP')}
           </button>
         </div>
       </header>
@@ -693,12 +735,12 @@ function DashboardPage() {
       {/* Customization & Filters */}
       <section className="space-y-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-          Dashboard Filters & Scoring Weights
+          {t('Dashboard Filters & Scoring Weights')}
         </h2>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">TMDL Status</span>
+            <span className="mb-1 block font-medium">{t('TMDL Status')}</span>
             <select
               value={statusFilter}
               onChange={(e) =>
@@ -706,26 +748,30 @@ function DashboardPage() {
               }
               className={fieldClass}
             >
-              <option value="all">All Documents</option>
-              <option value="ENRICHED">Enriched Only</option>
-              <option value="RAW">Raw Only</option>
+              <option value="all">{t('All Documents')}</option>
+              <option value="ENRICHED">{t('Enriched Only')}</option>
+              <option value="RAW">{t('Raw Only')}</option>
             </select>
           </label>
 
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Semantic Model ID</span>
+            <span className="mb-1 block font-medium">
+              {t('Semantic Model ID')}
+            </span>
             <input
               value={semanticModelId}
               maxLength={LIMITS.semanticModelId}
               onChange={(e) => setSemanticModelId(e.target.value)}
-              placeholder="Optional filter"
+              placeholder={t('Optional filter')}
               className={fieldClass}
             />
           </label>
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Completeness Weight ({completenessWeight})
+              {t('Completeness Weight ({{weight}})', {
+                weight: completenessWeight,
+              })}
             </span>
             <input
               type="number"
@@ -740,7 +786,9 @@ function DashboardPage() {
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Manual Review Weight ({manualReviewWeight})
+              {t('Manual Review Weight ({{weight}})', {
+                weight: manualReviewWeight,
+              })}
             </span>
             <input
               type="number"
@@ -755,7 +803,7 @@ function DashboardPage() {
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Readiness Weight ({readinessWeight})
+              {t('Readiness Weight ({{weight}})', { weight: readinessWeight })}
             </span>
             <input
               type="number"
@@ -774,54 +822,67 @@ function DashboardPage() {
       {summary && (
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-            <p className="text-xs text-neutral-500">MCP Ready Score</p>
+            <p className="text-xs text-neutral-500">{t('MCP Ready Score')}</p>
             <p className="mt-1 text-2xl font-semibold">
               {summary.kpis.mcpReadyPct.toFixed(1)}%
             </p>
             <p className="mt-1 text-xs font-medium text-blue-600 dark:text-blue-400">
-              Stage: {summary.kpis.maturityStage}
+              {t('Stage')}: {t(summary.kpis.maturityStage)}
             </p>
           </div>
 
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-            <p className="text-xs text-neutral-500">Metadata Completeness</p>
+            <p className="text-xs text-neutral-500">
+              {t('Metadata Completeness')}
+            </p>
             <p className="mt-1 text-2xl font-semibold">
               {summary.kpis.completenessPct.toFixed(1)}%
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              {summary.counts.objectsWithDescription} /{' '}
-              {summary.counts.totalObjects} described
+              {t('{{described}} / {{total}} described', {
+                described: summary.counts.objectsWithDescription,
+                total: summary.counts.totalObjects,
+              })}
             </p>
           </div>
 
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-            <p className="text-xs text-neutral-500">Object Readiness</p>
+            <p className="text-xs text-neutral-500">{t('Object Readiness')}</p>
             <p className="mt-1 text-2xl font-semibold">
               {summary.kpis.readinessPct.toFixed(1)}%
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              {summary.counts.objectsWithSynonyms} with synonyms
+              {t('{{count}} with synonyms', {
+                count: summary.counts.objectsWithSynonyms,
+              })}
             </p>
           </div>
 
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-            <p className="text-xs text-neutral-500">Semantic Objects</p>
+            <p className="text-xs text-neutral-500">{t('Semantic Objects')}</p>
             <p className="mt-1 text-2xl font-semibold">
               {summary.counts.totalObjects}
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              {summary.counts.tables}T · {summary.counts.measures}M ·{' '}
-              {summary.counts.columns}C
+              {t('{{tables}}T · {{measures}}M · {{columns}}C', {
+                tables: summary.counts.tables,
+                measures: summary.counts.measures,
+                columns: summary.counts.columns,
+              })}
             </p>
           </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
-            <p className="text-xs text-neutral-500">TMDL Docs & Glossary</p>
+            <p className="text-xs text-neutral-500">
+              {t('TMDL Docs & Glossary')}
+            </p>
             <p className="mt-1 text-2xl font-semibold">
               {summary.counts.documents}
             </p>
             <p className="mt-1 text-xs text-neutral-500">
-              {summary.counts.glossaryTerms} glossary terms
+              {t('{{count}} glossary terms', {
+                count: summary.counts.glossaryTerms,
+              })}
             </p>
           </div>
         </section>
@@ -832,22 +893,23 @@ function DashboardPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">
-              Default Power BI (.pbip) Dashboard Generator
+              {t('Default Power BI (.pbip) Dashboard Generator')}
             </h2>
             <p className="text-xs text-neutral-500">
-              Customize report title and pages before generating the PBIP
-              project files and governance model.
+              {t(
+                'Customize report title and pages before generating the PBIP project files and governance model.',
+              )}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void handleDownloadZipBundle()}
               disabled={exporting}
               className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
             >
-              Download PBIP (.zip)
+              {t('Download PBIP (.zip)')}
             </button>
             {pbipBundle && (
               <button
@@ -855,7 +917,7 @@ function DashboardPage() {
                 onClick={handleDownloadJsonBundle}
                 className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
               >
-                Download Bundle (.json)
+                {t('Download Bundle (.json)')}
               </button>
             )}
           </div>
@@ -863,7 +925,7 @@ function DashboardPage() {
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Report Title</span>
+            <span className="mb-1 block font-medium">{t('Report Title')}</span>
             <input
               value={reportTitle}
               maxLength={LIMITS.title}
@@ -874,11 +936,13 @@ function DashboardPage() {
 
           <form onSubmit={handleAddCustomPage} className="flex items-end gap-2">
             <label className="block flex-1 text-xs">
-              <span className="mb-1 block font-medium">Add Custom Page</span>
+              <span className="mb-1 block font-medium">
+                {t('Add Custom Page')}
+              </span>
               <input
                 value={customPageInput}
                 onChange={(e) => setCustomPageInput(e.target.value)}
-                placeholder="e.g. Glossary Alignment"
+                placeholder={t('e.g. Glossary Alignment')}
                 className={fieldClass}
               />
             </label>
@@ -886,7 +950,7 @@ function DashboardPage() {
               type="submit"
               className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
-              Add
+              {t('Add')}
             </button>
           </form>
         </div>
@@ -906,7 +970,7 @@ function DashboardPage() {
                       : 'border-neutral-300 text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900'
                   }`}
                 >
-                  {page}
+                  {t(page)}
                 </button>
               )
             },
@@ -917,7 +981,9 @@ function DashboardPage() {
           <div className="space-y-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-neutral-500">
-                Generated Files ({Object.keys(pbipBundle.files).length}):
+                {t('Generated Files ({{count}}):', {
+                  count: Object.keys(pbipBundle.files).length,
+                })}
               </span>
               {Object.keys(pbipBundle.files).map((filePath) => (
                 <button
@@ -949,12 +1015,12 @@ function DashboardPage() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <section className="space-y-2 lg:col-span-5">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-              Completeness by TMDL Document
+              {t('Completeness by TMDL Document')}
             </h2>
 
             {summary.byDocument.length === 0 ? (
               <p className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                No TMDL documents match the active filter.
+                {t('No TMDL documents match the active filter.')}
               </p>
             ) : (
               <ul className="space-y-2">
@@ -970,8 +1036,11 @@ function DashboardPage() {
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-neutral-500">
-                      Status: {doc.status} · {doc.objectCount} objects
-                      {doc.tableName ? ` · Table: ${doc.tableName}` : ''}
+                      {t('Status')}: {t(doc.status)} ·{' '}
+                      {t('{{count}} objects', { count: doc.objectCount })}
+                      {doc.tableName
+                        ? ` · ${t('Table')}: ${doc.tableName}`
+                        : ''}
                     </p>
                   </li>
                 ))}
@@ -982,44 +1051,53 @@ function DashboardPage() {
           <section className="space-y-2 lg:col-span-7">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Semantic Objects ({filteredObjects.length})
+                {t('Semantic Objects ({{count}})', {
+                  count: filteredObjects.length,
+                })}
               </h2>
 
               <div className="flex gap-1">
-                {(['all', 'table', 'measure', 'column'] as const).map(
-                  (kind) => (
-                    <button
-                      key={kind}
-                      type="button"
-                      onClick={() => setKindFilter(kind)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                        kindFilter === kind
-                          ? 'bg-primary text-primary-foreground hover:bg-primary/90'
-                          : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
-                      }`}
-                    >
-                      {kind}
-                    </button>
-                  ),
-                )}
+                {(
+                  [
+                    { key: 'all', label: 'All' },
+                    { key: 'table', label: 'Table' },
+                    { key: 'measure', label: 'Measure' },
+                    { key: 'column', label: 'Column' },
+                  ] as const
+                ).map((kind) => (
+                  <button
+                    key={kind.key}
+                    type="button"
+                    onClick={() => setKindFilter(kind.key)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      kindFilter === kind.key
+                        ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                        : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
+                    }`}
+                  >
+                    {t(kind.label)}
+                  </button>
+                ))}
               </div>
             </div>
 
             {filteredObjects.length === 0 ? (
               <p className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                No parsed TMDL objects available.
+                {t('No parsed TMDL objects available.')}
               </p>
             ) : (
               <div className="max-h-96 overflow-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900/60">
                     <tr>
-                      <th className="px-3 py-2 font-medium">Object</th>
-                      <th className="px-3 py-2 font-medium">Type</th>
-                      <th className="px-3 py-2 font-medium">Table</th>
-                      <th className="px-3 py-2 font-medium">Desc / Syn</th>
+                      <th className="px-3 py-2 font-medium">{t('Object')}</th>
+                      <th className="px-3 py-2 font-medium">{t('Type')}</th>
+                      <th className="px-3 py-2 font-medium">{t('Table')}</th>
+                      <th className="px-3 py-2 font-medium">
+                        {t('Desc / Syn')}
+                      </th>
                       <th className="px-3 py-2 text-right font-medium">
-                        Score
+                        {t('Score')}
                       </th>
                     </tr>
                   </thead>
@@ -1031,13 +1109,17 @@ function DashboardPage() {
                         <td className="px-3 py-2 font-mono font-medium">
                           {obj.name}
                         </td>
-                        <td className="px-3 py-2 capitalize">{obj.kind}</td>
+                        <td className="px-3 py-2">
+                          {t(
+                            obj.kind.charAt(0).toUpperCase() + obj.kind.slice(1),
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono text-neutral-500">
                           {obj.tableName}
                         </td>
                         <td className="px-3 py-2">
-                          {obj.hasDescription ? 'Desc' : '—'} ·{' '}
-                          {obj.hasSynonyms ? 'Syn' : '—'}
+                          {obj.hasDescription ? t('Desc') : '—'} ·{' '}
+                          {obj.hasSynonyms ? t('Syn') : '—'}
                         </td>
                         <td className="px-3 py-2 text-right font-semibold">
                           {obj.completenessScore.toFixed(0)}%
@@ -1052,12 +1134,12 @@ function DashboardPage() {
         </div>
       )}
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>

@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.chat.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
 } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/chat')({
-  component: ChatPage,
+  component: ChatRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -45,6 +51,11 @@ const STARTER_QUESTIONS = [
   'Explain the relationships and key columns used in the semantic model.',
   'How do the glossary terms map to the measures in my TMDL documents?',
 ] as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -363,7 +374,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -371,7 +384,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
     return undefined as T
@@ -384,7 +397,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
 
@@ -400,7 +416,7 @@ function formatRelativeDate(isoDate: string): string {
   if (Number.isNaN(parsed.getTime())) {
     return ''
   }
-  return parsed.toLocaleString(undefined, {
+  return parsed.toLocaleString(i18n.resolvedLanguage || undefined, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -412,7 +428,22 @@ function formatRelativeDate(isoDate: string): string {
 /* Chat Page                                                                  */
 /* -------------------------------------------------------------------------- */
 
+function ChatRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <ChatPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function ChatPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   // AI & TMDL context configuration
@@ -447,7 +478,7 @@ function ChatPage() {
   const [messages, setMessages] = useState<ConversationTurn[]>([])
   const [sending, setSending] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setStatusToast] = useState<string | null>(null)
 
   const docsRequestId = useRef(0)
   const sessionsRequestId = useRef(0)
@@ -557,7 +588,7 @@ function ChatPage() {
         if (isApiError(error)) {
           setErrorMessage(error.message)
         } else {
-          setErrorMessage('Unable to load the selected conversation history.')
+          setErrorMessage(t('Unable to load the selected conversation history.'))
         }
       } finally {
         if (currentRequest === sessionDetailRequestId.current) {
@@ -565,7 +596,7 @@ function ChatPage() {
         }
       }
     },
-    [orgId],
+    [orgId, t],
   )
 
   useEffect(() => {
@@ -587,16 +618,16 @@ function ChatPage() {
   }, [messages, sending])
 
   useEffect(() => {
-    if (!toast) {
+    if (!statusToast) {
       return
     }
     const timeout = window.setTimeout(() => {
-      setToast(null)
+      setStatusToast(null)
     }, 3000)
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [statusToast])
 
   const filteredDocuments = useMemo(() => {
     if (statusFilter === 'all') {
@@ -666,16 +697,16 @@ function ChatPage() {
           )
         })
       })
-      setToast(
+      setStatusToast(
         updated.isPinned
-          ? 'Conversation pinned.'
-          : 'Conversation unpinned.',
+          ? t('Conversation pinned.')
+          : t('Conversation unpinned.'),
       )
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to update conversation pin status.')
+        setErrorMessage(t('Unable to update conversation pin status.'))
       }
     } finally {
       setMutatingSessionId(null)
@@ -710,12 +741,12 @@ function ChatPage() {
         prev.map((item) => (item.id === updated.id ? updated : item)),
       )
       setEditingSessionId(null)
-      setToast('Conversation renamed.')
+      setStatusToast(t('Conversation renamed.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to rename conversation.')
+        setErrorMessage(t('Unable to rename conversation.'))
       }
     } finally {
       setMutatingSessionId(null)
@@ -742,12 +773,12 @@ function ChatPage() {
       if (activeSessionId === sessionId) {
         startNewConversation()
       }
-      setToast('Conversation deleted.')
+      setStatusToast(t('Conversation deleted.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to delete conversation.')
+        setErrorMessage(t('Unable to delete conversation.'))
       }
     } finally {
       setMutatingSessionId(null)
@@ -828,14 +859,14 @@ function ChatPage() {
         }
         return [...updated, assistantTurn]
       })
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       void fetchSessions()
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
         setErrorMessage(
-          'An unexpected error occurred while querying your TMDL models.',
+          t('An unexpected error occurred while querying your TMDL models.'),
         )
       }
     } finally {
@@ -851,9 +882,9 @@ function ChatPage() {
   const handleCopyAnswer = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text)
-      setToast('Answer copied to clipboard.')
+      setStatusToast(t('Answer copied to clipboard.'))
     } catch {
-      setToast('Unable to copy text.')
+      setStatusToast(t('Unable to copy text.'))
     }
   }
 
@@ -864,21 +895,24 @@ function ChatPage() {
     <main className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">TMDL Semantic Model AI Chat</h1>
+          <h1 className="text-2xl font-semibold">
+            {t('TMDL Semantic Model AI Chat')}
+          </h1>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Ask natural-language questions about your organization&apos;s TMDL
-            tables, DAX measures, columns, and glossary definitions using your
-            configured AI provider.
+            {t(
+              "Ask natural-language questions about your organization's TMDL tables, DAX measures, columns, and glossary definitions using your configured AI provider.",
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
           <button
             type="button"
             onClick={startNewConversation}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            + New Chat
+            {t('+ New Chat')}
           </button>
           <button
             type="button"
@@ -886,7 +920,7 @@ function ChatPage() {
             disabled={loadingSessions}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
-            {loadingSessions ? 'Loading History...' : 'Refresh History'}
+            {loadingSessions ? t('Loading History...') : t('Refresh History')}
           </button>
           <button
             type="button"
@@ -894,7 +928,7 @@ function ChatPage() {
             disabled={loadingDocs}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
-            {loadingDocs ? 'Loading TMDLs...' : 'Refresh TMDLs'}
+            {loadingDocs ? t('Loading TMDLs...') : t('Refresh TMDLs')}
           </button>
         </div>
       </header>
@@ -915,7 +949,9 @@ function ChatPage() {
           <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                Saved Conversations ({sessions.length})
+                {t('Saved Conversations ({{count}})', {
+                  count: sessions.length,
+                })}
               </h2>
               <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
                 <input
@@ -923,7 +959,7 @@ function ChatPage() {
                   checked={onlyMySessions}
                   onChange={(e) => setOnlyMySessions(e.target.checked)}
                 />
-                <span>Mine only</span>
+                <span>{t('Mine only')}</span>
               </label>
             </div>
 
@@ -931,19 +967,21 @@ function ChatPage() {
               type="search"
               value={sessionSearch}
               onChange={(e) => setSessionSearch(e.target.value)}
-              placeholder="Search saved conversations..."
+              placeholder={t('Search saved conversations...')}
               className={fieldClass}
             />
 
             {loadingSessions ? (
               <p className="text-xs text-neutral-500">
-                Loading stored conversations...
+                {t('Loading stored conversations...')}
               </p>
             ) : filteredSessions.length === 0 ? (
               <p className="text-xs text-neutral-500">
                 {sessions.length === 0
-                  ? 'No stored conversations yet. Ask a question to create one.'
-                  : 'No conversations match your search.'}
+                  ? t(
+                      'No stored conversations yet. Ask a question to create one.',
+                    )
+                  : t('No conversations match your search.')}
               </p>
             ) : (
               <ul className="max-h-72 space-y-1.5 overflow-auto pr-1">
@@ -984,7 +1022,7 @@ function ChatPage() {
                               onClick={() => setEditingSessionId(null)}
                               className="rounded border border-neutral-300 px-2 py-0.5 text-[11px] dark:border-neutral-700"
                             >
-                              Cancel
+                              {t('Cancel')}
                             </button>
                             <button
                               type="button"
@@ -994,7 +1032,7 @@ function ChatPage() {
                               }
                               className="rounded bg-blue-600 px-2 py-0.5 text-[11px] text-white hover:bg-blue-500 disabled:opacity-50"
                             >
-                              Save
+                              {t('Save')}
                             </button>
                           </div>
                         </div>
@@ -1012,10 +1050,9 @@ function ChatPage() {
                               </span>
                             </div>
                             <span className="mt-1 block text-[11px] text-neutral-500">
-                              {session.messageCount}{' '}
-                              {session.messageCount === 1
-                                ? 'message'
-                                : 'messages'}{' '}
+                              {t('{{count}} messages', {
+                                count: session.messageCount,
+                              })}{' '}
                               · {formatRelativeDate(session.updatedAt)}
                             </span>
                           </button>
@@ -1029,12 +1066,12 @@ function ChatPage() {
                               }
                               title={
                                 session.isPinned
-                                  ? 'Unpin conversation'
-                                  : 'Pin conversation'
+                                  ? t('Unpin conversation')
+                                  : t('Pin conversation')
                               }
                               className="rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                             >
-                              {session.isPinned ? 'Unpin' : 'Pin'}
+                              {session.isPinned ? t('Unpin') : t('Pin')}
                             </button>
                             <button
                               type="button"
@@ -1042,7 +1079,7 @@ function ChatPage() {
                               onClick={() => startEditingSessionTitle(session)}
                               className="rounded border border-neutral-300 px-1.5 py-0.5 text-[10px] hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                             >
-                              Rename
+                              {t('Rename')}
                             </button>
                             <button
                               type="button"
@@ -1052,7 +1089,7 @@ function ChatPage() {
                               }
                               className="rounded border border-red-300 px-1.5 py-0.5 text-[10px] text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/50"
                             >
-                              Delete
+                              {t('Delete')}
                             </button>
                           </div>
                         </div>
@@ -1067,11 +1104,11 @@ function ChatPage() {
           {/* AI Provider & Model */}
           <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              AI Provider & Model
+              {t('AI Provider & Model')}
             </h2>
 
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">AI Provider</span>
+              <span className="mb-1 block font-medium">{t('AI Provider')}</span>
               <select
                 value={provider}
                 onChange={(e) => setProvider(e.target.value as ChatProvider)}
@@ -1080,7 +1117,7 @@ function ChatPage() {
                 {CHAT_PROVIDERS.map((p) => (
                   <option key={p} value={p}>
                     {p === 'auto'
-                      ? 'Auto (Gemini -> Claude -> OpenAI)'
+                      ? t('Auto (Gemini -> Claude -> OpenAI)')
                       : p.charAt(0).toUpperCase() + p.slice(1)}
                   </option>
                 ))}
@@ -1089,20 +1126,22 @@ function ChatPage() {
 
             <label className="block text-xs">
               <span className="mb-1 block font-medium">
-                Model Override (Optional)
+                {t('Model Override (Optional)')}
               </span>
               <input
                 value={modelOverride}
                 maxLength={LIMITS.model}
                 onChange={(e) => setModelOverride(e.target.value)}
-                placeholder="e.g. gemini-2.5-flash, claude-sonnet-4-5"
+                placeholder={t('e.g. gemini-2.5-flash, claude-sonnet-4-5')}
                 className={fieldClass}
               />
             </label>
 
             <div className="grid grid-cols-2 gap-2">
               <label className="block text-xs">
-                <span className="mb-1 block font-medium">TMDL Status</span>
+                <span className="mb-1 block font-medium">
+                  {t('TMDL Status')}
+                </span>
                 <select
                   value={statusFilter}
                   onChange={(e) =>
@@ -1112,14 +1151,16 @@ function ChatPage() {
                   }
                   className={fieldClass}
                 >
-                  <option value="all">All</option>
-                  <option value="ENRICHED">Enriched</option>
-                  <option value="RAW">Raw</option>
+                  <option value="all">{t('All')}</option>
+                  <option value="ENRICHED">{t('Enriched')}</option>
+                  <option value="RAW">{t('Raw')}</option>
                 </select>
               </label>
 
               <label className="block text-xs">
-                <span className="mb-1 block font-medium">Max Context Docs</span>
+                <span className="mb-1 block font-medium">
+                  {t('Max Context Docs')}
+                </span>
                 <input
                   type="number"
                   min={1}
@@ -1133,13 +1174,13 @@ function ChatPage() {
 
             <label className="block text-xs">
               <span className="mb-1 block font-medium">
-                Semantic Model ID (Optional)
+                {t('Semantic Model ID (Optional)')}
               </span>
               <input
                 value={semanticModelId}
                 maxLength={LIMITS.semanticModelId}
                 onChange={(e) => setSemanticModelId(e.target.value)}
-                placeholder="Filter by semantic model ID"
+                placeholder={t('Filter by semantic model ID')}
                 className={fieldClass}
               />
             </label>
@@ -1149,7 +1190,9 @@ function ChatPage() {
           <section className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                TMDL Document Scope ({selectedDocIds.length || 'All'})
+                {t('TMDL Document Scope ({{scope}})', {
+                  scope: selectedDocIds.length || t('All'),
+                })}
               </h2>
               {selectedDocIds.length > 0 && (
                 <button
@@ -1157,7 +1200,7 @@ function ChatPage() {
                   onClick={() => setSelectedDocIds([])}
                   className="text-xs text-blue-600 hover:underline dark:text-blue-400"
                 >
-                  Reset
+                  {t('Reset')}
                 </button>
               )}
             </div>
@@ -1165,8 +1208,8 @@ function ChatPage() {
             {filteredDocuments.length === 0 ? (
               <p className="text-xs text-neutral-500">
                 {loadingDocs
-                  ? 'Loading organization TMDL files...'
-                  : 'No TMDL files found for this filter.'}
+                  ? t('Loading organization TMDL files...')
+                  : t('No TMDL files found for this filter.')}
               </p>
             ) : (
               <ul className="max-h-56 space-y-1.5 overflow-auto pr-1">
@@ -1186,7 +1229,7 @@ function ChatPage() {
                             {doc.name}
                           </span>
                           <span className="block text-[11px] text-neutral-500">
-                            {doc.status}
+                            {t(doc.status)}
                             {doc.tableName ? ` · ${doc.tableName}` : ''}
                           </span>
                         </span>
@@ -1208,23 +1251,23 @@ function ChatPage() {
                 {activeSession
                   ? activeSession.title
                   : activeSessionId
-                    ? 'Stored Conversation'
-                    : 'New Conversation'}
+                    ? t('Stored Conversation')
+                    : t('New Conversation')}
               </span>
               {activeSessionId && (
                 <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500 dark:bg-neutral-900">
-                  Saved
+                  {t('Saved')}
                 </span>
               )}
             </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
             {activeSessionId && (
               <button
                 type="button"
                 onClick={startNewConversation}
                 className="text-xs text-blue-600 hover:underline dark:text-blue-400"
               >
-                Start Fresh Thread
+                {t('Start Fresh Thread')}
               </button>
             )}
           </div>
@@ -1232,17 +1275,17 @@ function ChatPage() {
           <div className="flex-1 space-y-4 overflow-y-auto pr-1">
             {loadingTranscript ? (
               <div className="py-12 text-center text-xs text-neutral-500">
-                Loading conversation messages...
+                {t('Loading conversation messages...')}
               </div>
             ) : messages.length === 0 ? (
               <div className="space-y-4 py-8 text-center">
                 <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                  Start asking questions about your TMDL semantic model
+                  {t('Start asking questions about your TMDL semantic model')}
                 </p>
                 <p className="mx-auto max-w-md text-xs text-neutral-500">
-                  Your question will be grounded in your organization&apos;s
-                  uploaded TMDL files and registered business glossary terms,
-                  and automatically saved to your conversation history.
+                  {t(
+                    "Your question will be grounded in your organization's uploaded TMDL files and registered business glossary terms, and automatically saved to your conversation history.",
+                  )}
                 </p>
 
                 <div className="mx-auto grid max-w-xl grid-cols-1 gap-2 pt-2 text-left sm:grid-cols-2">
@@ -1254,7 +1297,7 @@ function ChatPage() {
                       disabled={sending}
                       className="rounded-lg border border-neutral-200 p-3 text-xs text-neutral-700 transition hover:border-blue-500 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-900"
                     >
-                      {sample}
+                      {t(sample)}
                     </button>
                   ))}
                 </div>
@@ -1272,13 +1315,18 @@ function ChatPage() {
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
                     <span className="font-semibold uppercase tracking-wide">
                       {msg.role === 'user'
-                        ? 'You'
-                        : `AI Assistant (${msg.providerUsed ?? 'ai'} · ${msg.modelUsed ?? 'default'})`}
+                        ? t('You')
+                        : t('AI Assistant ({{provider}} · {{model}})', {
+                            provider: msg.providerUsed ?? t('ai'),
+                            model: msg.modelUsed ?? t('default'),
+                          })}
                     </span>
 
                     <div className="flex items-center gap-2">
                       <span>
-                        {new Date(msg.timestampUtc).toLocaleTimeString()}
+                        {new Date(msg.timestampUtc).toLocaleTimeString(
+                          i18n.resolvedLanguage || undefined,
+                        )}
                       </span>
                       {msg.role === 'assistant' && (
                         <button
@@ -1286,7 +1334,7 @@ function ChatPage() {
                           onClick={() => void handleCopyAnswer(msg.content)}
                           className="rounded border border-neutral-300 px-2 py-0.5 text-[11px] hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                         >
-                          Copy
+                          {t('Copy')}
                         </button>
                       )}
                     </div>
@@ -1299,7 +1347,9 @@ function ChatPage() {
                   {msg.sources && msg.sources.length > 0 && (
                     <div className="mt-3 border-t border-neutral-200 pt-2.5 dark:border-neutral-800">
                       <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-                        TMDL Sources Referenced ({msg.sources.length})
+                        {t('TMDL Sources Referenced ({{count}})', {
+                          count: msg.sources.length,
+                        })}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {msg.sources.map((src) => (
@@ -1307,8 +1357,12 @@ function ChatPage() {
                             key={src.documentId}
                             title={
                               src.matchedObjects.length > 0
-                                ? `Matched objects: ${src.matchedObjects.join(', ')}`
-                                : `Score: ${src.relevanceScore}`
+                                ? t('Matched objects: {{objects}}', {
+                                    objects: src.matchedObjects.join(', '),
+                                  })
+                                : t('Score: {{score}}', {
+                                    score: src.relevanceScore,
+                                  })
                             }
                             className="inline-flex items-center gap-1 rounded-md border border-neutral-300 bg-white px-2 py-0.5 font-mono text-[11px] dark:border-neutral-700 dark:bg-neutral-900"
                           >
@@ -1329,7 +1383,7 @@ function ChatPage() {
 
             {sending && (
               <div className="mr-8 rounded-lg border border-neutral-200 p-4 text-xs text-neutral-500 dark:border-neutral-800">
-                Analyzing TMDL context and generating response...
+                {t('Analyzing TMDL context and generating response...')}
               </div>
             )}
 
@@ -1352,7 +1406,9 @@ function ChatPage() {
                     void sendQuestion(question)
                   }
                 }}
-                placeholder="Ask a question about your TMDL tables, DAX measures, columns, or glossary... (Press Enter to send, Shift+Enter for newline)"
+                placeholder={t(
+                  'Ask a question about your TMDL tables, DAX measures, columns, or glossary... (Press Enter to send, Shift+Enter for newline)',
+                )}
                 className={`${fieldClass} resize-none`}
               />
 
@@ -1361,19 +1417,19 @@ function ChatPage() {
                 disabled={sending || !question.trim()}
                 className="shrink-0 rounded-md bg-yellow-600 px-5 py-2 text-sm font-medium text-white hover:bg-yellow-500 disabled:opacity-50"
               >
-                {sending ? 'Sending...' : 'Send'}
+                {sending ? t('Sending...') : t('Send')}
               </button>
             </div>
           </form>
         </section>
       </div>
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>

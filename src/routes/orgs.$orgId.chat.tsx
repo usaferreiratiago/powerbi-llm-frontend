@@ -46,10 +46,10 @@ const CHAT_PROVIDERS = ['auto', 'gemini', 'claude', 'openai'] as const
 type ChatProvider = (typeof CHAT_PROVIDERS)[number]
 
 const STARTER_QUESTIONS = [
-  'Which measures are defined across my TMDL files and what are their DAX expressions?',
-  'Which tables or columns are missing business descriptions or synonyms?',
-  'Explain the relationships and key columns used in the semantic model.',
-  'How do the glossary terms map to the measures in my TMDL documents?',
+  t('Which measures are defined across my TMDL files and what are their DAX expressions?'),'),
+  t('Which tables or columns are missing business descriptions or synonyms?'),
+  t('Explain the relationships and key columns used in the semantic model.'),
+  t('How do the glossary terms map to the measures in my TMDL documents?')
 ] as const
 
 const tNonHook = (

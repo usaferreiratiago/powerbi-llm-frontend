@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.audit.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
 } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/audit')({
-  component: AuditPage,
+  component: AuditRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -29,6 +35,11 @@ const LIMITS = {
   filterField: 120,
   pageSizeOptions: [10, 25, 50, 100] as const,
 } as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -331,7 +342,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -339,7 +352,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -358,7 +371,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -392,7 +408,7 @@ function formatTimestamp(iso: string): string {
     return iso
   }
 
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString(i18n.resolvedLanguage || undefined, {
     dateStyle: 'medium',
     timeStyle: 'medium',
   })
@@ -413,7 +429,7 @@ function formatMetadata(metadata: unknown): string {
     return String(metadata)
   }
 }
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
 function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
@@ -422,7 +438,22 @@ function isApiError(error: unknown): error is ApiError {
 /* Audit page                                                                 */
 /* -------------------------------------------------------------------------- */
 
+function AuditRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        toast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <AuditPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function AuditPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [draftFilters, setDraftFilters] =
@@ -506,26 +537,30 @@ function AuditPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'Administrator access is required to view audit logs for this organization.',
+            t(
+              'Administrator access is required to view audit logs for this organization.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization audit logs were not found.')
+          setLoadError(t('Organization audit logs were not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading audit logs.')
+        setLoadError(t('An unexpected error occurred while loading audit logs.'))
       }
     } finally {
       if (currentRequest === requestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId, page, limit, appliedFilters])
+  }, [orgId, page, limit, appliedFilters, t])
 
   useEffect(() => {
     void loadLogs()
@@ -567,27 +602,32 @@ function AuditPage() {
     <main className="mx-auto max-w-6xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Audit Logs</h1>
+          <h1 className="text-2xl font-semibold">{t('Audit Logs')}</h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Review organization-scoped governance events across semantic models,
-            measures, members, and Microsoft Fabric MCP operations.
+            {t(
+              'Review organization-scoped governance events across semantic models, measures, members, and Microsoft Fabric MCP operations.',
+            )}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadLogs()}
-          disabled={loading}
-          className="rounded-md border border-neutral-300 px-3.5 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
-        >
-          {loading ? 'Refreshing...' : 'Refresh logs'}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <LanguageCookieSwitcher showLabel align="right" />
+
+          <button
+            type="button"
+            onClick={() => void loadLogs()}
+            disabled={loading}
+            className="rounded-md border border-neutral-300 px-3.5 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {loading ? t('Refreshing...') : t('Refresh logs')}
+          </button>
+        </div>
       </header>
 
       {/* Filters */}
       <section
-        aria-label="Filter audit logs"
+        aria-label={t('Filter audit logs')}
         className="mb-6 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         <form
@@ -595,7 +635,7 @@ function AuditPage() {
           className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
         >
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Action</span>
+            <span className="mb-1 block font-medium">{t('Action')}</span>
             <input
               value={draftFilters.action}
               onChange={(event) =>
@@ -605,13 +645,13 @@ function AuditPage() {
                 }))
               }
               maxLength={LIMITS.filterField}
-              placeholder="e.g. member.add, measure.approve"
+              placeholder={t('e.g. member.add, measure.approve')}
               className={fieldClass}
             />
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Entity</span>
+            <span className="mb-1 block font-medium">{t('Entity')}</span>
             <input
               value={draftFilters.entity}
               onChange={(event) =>
@@ -621,13 +661,13 @@ function AuditPage() {
                 }))
               }
               maxLength={LIMITS.filterField}
-              placeholder="e.g. membership, measure, semantic_model"
+              placeholder={t('e.g. membership, measure, semantic_model')}
               className={fieldClass}
             />
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Entity ID</span>
+            <span className="mb-1 block font-medium">{t('Entity ID')}</span>
             <input
               value={draftFilters.entityId}
               onChange={(event) =>
@@ -637,13 +677,13 @@ function AuditPage() {
                 }))
               }
               maxLength={LIMITS.filterField}
-              placeholder="Target record UUID"
+              placeholder={t('Target record UUID')}
               className={`${fieldClass} font-mono`}
             />
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Actor ID</span>
+            <span className="mb-1 block font-medium">{t('Actor ID')}</span>
             <input
               value={draftFilters.actorId}
               onChange={(event) =>
@@ -653,13 +693,13 @@ function AuditPage() {
                 }))
               }
               maxLength={LIMITS.filterField}
-              placeholder="User UUID who performed action"
+              placeholder={t('User UUID who performed action')}
               className={`${fieldClass} font-mono`}
             />
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">From Date</span>
+            <span className="mb-1 block font-medium">{t('From Date')}</span>
             <input
               type="date"
               value={draftFilters.from}
@@ -674,7 +714,7 @@ function AuditPage() {
           </label>
 
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">To Date</span>
+            <span className="mb-1 block font-medium">{t('To Date')}</span>
             <input
               type="date"
               value={draftFilters.to}
@@ -695,15 +735,16 @@ function AuditPage() {
                 onClick={handleResetFilters}
                 className="rounded-md border border-neutral-300 px-3.5 py-2 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Reset filters
+                {t('Reset filters')}
               </button>
             )}
 
             <button
               type="submit"
               disabled={loading}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Apply filters
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('Apply filters')}
             </button>
           </div>
         </form>
@@ -713,14 +754,14 @@ function AuditPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-neutral-500">
         <span>
           {loading
-            ? 'Loading audit events...'
-            : `${data.total} total ${data.total === 1 ? 'event' : 'events'}`}
+            ? t('Loading audit events...')
+            : t('{{count}} total events', { count: data.total })}
         </span>
 
         <label className="flex items-center gap-2">
-          <span>Rows per page:</span>
+          <span>{t('Rows per page:')}</span>
           <select
-            aria-label="Rows per page"
+            aria-label={t('Rows per page')}
             value={limit}
             onChange={(event) => {
               setLimit(Number(event.target.value))
@@ -739,7 +780,7 @@ function AuditPage() {
 
       {loading && data.items.length === 0 && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading audit logs...
+          {t('Loading audit logs...')}
         </p>
       )}
 
@@ -755,18 +796,20 @@ function AuditPage() {
             onClick={() => void loadLogs()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
 
       {!loading && !loadError && data.items.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No audit log entries found</p>
+          <p className="font-medium">{t('No audit log entries found')}</p>
           <p className="mt-1 text-sm text-neutral-500">
             {hasActiveFilters
-              ? 'Try adjusting or clearing your active filters.'
-              : 'Governance actions in this organization will appear here as they occur.'}
+              ? t('Try adjusting or clearing your active filters.')
+              : t(
+                  'Governance actions in this organization will appear here as they occur.',
+                )}
           </p>
         </div>
       )}
@@ -802,12 +845,12 @@ function AuditPage() {
 
                     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-600 dark:text-neutral-400">
                       <span>
-                        <strong>Timestamp:</strong>{' '}
+                        <strong>{t('Timestamp')}:</strong>{' '}
                         {formatTimestamp(entry.createdAt)}
                       </span>
                       {entry.actorId && (
                         <span className="break-all font-mono">
-                          <strong>Actor:</strong> {entry.actorId}
+                          <strong>{t('Actor')}:</strong> {entry.actorId}
                         </span>
                       )}
                     </div>
@@ -819,7 +862,7 @@ function AuditPage() {
                       onClick={() => toggleMetadata(entry.id)}
                       className="rounded-md border border-neutral-300 px-3 py-1 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     >
-                      {isExpanded ? 'Hide metadata' : 'View metadata'}
+                      {isExpanded ? t('Hide metadata') : t('View metadata')}
                     </button>
                   )}
                 </div>
@@ -838,11 +881,14 @@ function AuditPage() {
       {/* Pagination */}
       {!loadError && data.total > 0 && (
         <nav
-          aria-label="Audit logs pagination"
+          aria-label={t('Audit logs pagination')}
           className="mt-6 flex flex-wrap items-center justify-between gap-4 text-sm"
         >
           <span className="text-neutral-500">
-            Page {data.page} of {data.totalPages}
+            {t('Page {{page}} of {{totalPages}}', {
+              page: data.page,
+              totalPages: data.totalPages,
+            })}
           </span>
 
           <div className="flex gap-2">
@@ -852,7 +898,7 @@ function AuditPage() {
               onClick={() => setPage((prev) => Math.max(1, prev - 1))}
               className="rounded-md border border-neutral-300 px-3.5 py-1.5 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              Previous
+              {t('Previous')}
             </button>
 
             <button
@@ -863,7 +909,7 @@ function AuditPage() {
               }
               className="rounded-md border border-neutral-300 px-3.5 py-1.5 hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              Next
+              {t('Next')}
             </button>
           </div>
         </nav>

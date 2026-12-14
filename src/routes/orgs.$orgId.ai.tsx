@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.ai.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,18 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
 } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/ai')({
-  component: AiSettingsPage,
+  component: AiSettingsRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -32,6 +38,11 @@ const LIMITS = {
   systemPrompt: 8000,
   prompt: 32000,
 } as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -408,7 +419,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -416,7 +429,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
     return undefined as T
@@ -429,7 +442,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
 
@@ -498,7 +514,22 @@ function configToForm(cfg: AiProviderConfig): ConfigFormState {
 /* AI Settings Page                                                           */
 /* -------------------------------------------------------------------------- */
 
+function AiSettingsRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        toast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <AiSettingsPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function AiSettingsPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [configs, setConfigs] = useState<AiProviderConfig[]>([])
@@ -523,7 +554,7 @@ function AiSettingsPage() {
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   // Prompt playground state
   const [prompt, setPrompt] = useState('')
@@ -674,26 +705,32 @@ function AiSettingsPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to view AI settings for this organization.',
+            t(
+              'You do not have permission to view AI settings for this organization.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization was not found.')
+          setLoadError(t('Organization was not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading AI settings.')
+        setLoadError(
+          t('An unexpected error occurred while loading AI settings.'),
+        )
       }
     } finally {
       if (currentRequest === requestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId, selectedProvider, syncFormForProvider])
+  }, [orgId, selectedProvider, syncFormForProvider, t])
 
   useEffect(() => {
     void loadAiState()
@@ -703,16 +740,16 @@ function AiSettingsPage() {
   }, [loadAiState])
 
   useEffect(() => {
-    if (!toast) {
+    if (!toastMessage) {
       return
     }
     const timeout = window.setTimeout(() => {
-      setToast(null)
+      setToastMessage(null)
     }, 3500)
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [toastMessage])
 
   const activeConfig = useMemo(
     () => configs.find((c) => c.provider === selectedProvider),
@@ -746,29 +783,43 @@ function AiSettingsPage() {
     const parsedMaxTokens = Number(form.maxTokens)
 
     if (!trimmedModel) {
-      setFormError('Please select or enter a model.')
+      setFormError(t('Please select or enter a model.'))
       return
     }
     if (trimmedModel.length > LIMITS.model) {
-      setFormError(`Model name must be at most ${LIMITS.model} characters.`)
+      setFormError(
+        t('Model name must be at most {{max}} characters.', {
+          max: LIMITS.model,
+        }),
+      )
       return
     }
     if (trimmedKey.length > LIMITS.apiKey) {
-      setFormError(`API key must be at most ${LIMITS.apiKey} characters.`)
+      setFormError(
+        t('API key must be at most {{max}} characters.', {
+          max: LIMITS.apiKey,
+        }),
+      )
       return
     }
     if (trimmedBaseUrl.length > LIMITS.baseUrl) {
-      setFormError(`Base URL must be at most ${LIMITS.baseUrl} characters.`)
+      setFormError(
+        t('Base URL must be at most {{max}} characters.', {
+          max: LIMITS.baseUrl,
+        }),
+      )
       return
     }
     if (trimmedSystemPrompt.length > LIMITS.systemPrompt) {
       setFormError(
-        `System prompt must be at most ${LIMITS.systemPrompt} characters.`,
+        t('System prompt must be at most {{max}} characters.', {
+          max: LIMITS.systemPrompt,
+        }),
       )
       return
     }
     if (Number.isNaN(parsedTemp) || parsedTemp < 0 || parsedTemp > 2) {
-      setFormError('Temperature must be a number between 0 and 2.')
+      setFormError(t('Temperature must be a number between 0 and 2.'))
       return
     }
     if (
@@ -776,7 +827,9 @@ function AiSettingsPage() {
       parsedMaxTokens < 1 ||
       parsedMaxTokens > 128000
     ) {
-      setFormError('Max tokens must be an integer between 1 and 128000.')
+      setFormError(
+        t('Max tokens must be an integer between 1 and 128000.'),
+      )
       return
     }
 
@@ -818,23 +871,31 @@ function AiSettingsPage() {
 
       setConfigs(updatedList)
       setForm(configToForm(normalizedSaved))
-      setToast(`${normalizedSaved.providerName} configuration saved.`)
+      setToastMessage(
+        t('{{provider}} configuration saved.', {
+          provider: normalizedSaved.providerName,
+        }),
+      )
     } catch (error) {
       if (isApiError(error)) {
         if (error.status === 401) {
           setFormError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setFormError(
-            'Administrator access is required to save AI provider settings.',
+            t(
+              'Administrator access is required to save AI provider settings.',
+            ),
           )
         } else {
           setFormError(error.message)
         }
       } else {
         setFormError(
-          'An unexpected error occurred while saving AI configuration.',
+          t('An unexpected error occurred while saving AI configuration.'),
         )
       }
     } finally {
@@ -862,12 +923,16 @@ function AiSettingsPage() {
       )
       setConfigs(updatedList)
       syncFormForProvider(selectedProvider, updatedList)
-      setToast(`${resetItem.providerName} configuration removed.`)
+      setToastMessage(
+        t('{{provider}} configuration removed.', {
+          provider: resetItem.providerName,
+        }),
+      )
     } catch (error) {
       if (isApiError(error)) {
         setFormError(error.message)
       } else {
-        setFormError('Unable to remove AI provider configuration.')
+        setFormError(t('Unable to remove AI provider configuration.'))
       }
     } finally {
       setDeleting(false)
@@ -882,11 +947,15 @@ function AiSettingsPage() {
 
     const trimmedPrompt = prompt.trim()
     if (!trimmedPrompt) {
-      setGenError('Please enter a prompt to test.')
+      setGenError(t('Please enter a prompt to test.'))
       return
     }
     if (trimmedPrompt.length > LIMITS.prompt) {
-      setGenError(`Prompt must be at most ${LIMITS.prompt} characters.`)
+      setGenError(
+        t('Prompt must be at most {{max}} characters.', {
+          max: LIMITS.prompt,
+        }),
+      )
       return
     }
 
@@ -915,7 +984,9 @@ function AiSettingsPage() {
       if (isApiError(error)) {
         setGenError(error.message)
       } else {
-        setGenError('An unexpected error occurred during AI generation.')
+        setGenError(
+          t('An unexpected error occurred during AI generation.'),
+        )
       }
     } finally {
       setGenerating(false)
@@ -930,37 +1001,39 @@ function AiSettingsPage() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold">AI Providers & Models</h1>
+            <h1 className="text-2xl font-semibold">
+              {t('AI Providers & Models')}
+            </h1>
             <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-              Org: {orgId}
+              {t('Org')}: {orgId}
             </span>
           </div>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Configure Claude, Gemini, OpenAI, and DeepSeek models and
-            organization-scoped encrypted API keys without editing{' '}
-            <code className="rounded bg-neutral-100 px-1 py-0.5 text-xs dark:bg-neutral-800">
-              .env
-            </code>
-            .
+            {t(
+              'Configure Claude, Gemini, OpenAI, and DeepSeek models and organization-scoped encrypted API keys without editing .env.',
+            )}
           </p>
         </div>
 
-        {currentActiveProvider && (
-          <div className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs dark:border-neutral-800">
-            Active:{' '}
-            <span className="font-semibold">
-              {currentActiveProvider.providerName}
-            </span>{' '}
-            <span className="font-mono text-neutral-500">
-              ({currentActiveProvider.model})
-            </span>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {currentActiveProvider && (
+            <div className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs dark:border-neutral-800">
+              {t('Active')}:{' '}
+              <span className="font-semibold">
+                {currentActiveProvider.providerName}
+              </span>{' '}
+              <span className="font-mono text-neutral-500">
+                ({currentActiveProvider.model})
+              </span>
+            </div>
+          )}
+          <LanguageCookieSwitcher showLabel align="right" />
+        </div>
       </header>
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading AI provider configurations...
+          {t('Loading AI provider configurations...')}
         </p>
       )}
 
@@ -975,7 +1048,7 @@ function AiSettingsPage() {
             onClick={() => void loadAiState()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
@@ -984,7 +1057,7 @@ function AiSettingsPage() {
         <div className="space-y-6">
           {/* Provider Selector Cards */}
           <section
-            aria-label="Select AI provider"
+            aria-label={t('Select AI provider')}
             className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
           >
             {configs.map((cfg) => {
@@ -1007,7 +1080,7 @@ function AiSettingsPage() {
                       </span>
                       {cfg.isActive && (
                         <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                          Active
+                          {t('Active')}
                         </span>
                       )}
                     </div>
@@ -1028,10 +1101,12 @@ function AiSettingsPage() {
                       }
                     >
                       {cfg.hasSavedApiKey
-                        ? `Key saved (${cfg.maskedApiKey ?? '••••'})`
+                        ? t('Key saved ({{masked}})', {
+                            masked: cfg.maskedApiKey ?? '••••',
+                          })
                         : cfg.hasApiKey
-                          ? 'Using .env fallback'
-                          : 'No API key saved'}
+                          ? t('Using .env fallback')
+                          : t('No API key saved')}
                     </span>
                   </div>
                 </button>
@@ -1041,8 +1116,9 @@ function AiSettingsPage() {
 
           {!canManage && (
             <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
-              Administrator or owner access is required to modify AI provider
-              models and API keys for this organization.
+              {t(
+                'Administrator or owner access is required to modify AI provider models and API keys for this organization.',
+              )}
             </div>
           )}
 
@@ -1054,11 +1130,14 @@ function AiSettingsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-3 dark:border-neutral-800">
               <div>
                 <h2 className="text-base font-semibold">
-                  {activeConfig?.providerName ?? selectedProvider} Configuration
+                  {t('{{provider}} Configuration', {
+                    provider: activeConfig?.providerName ?? selectedProvider,
+                  })}
                 </h2>
                 <p className="text-xs text-neutral-500">
-                  API keys are encrypted at rest per organization. Leave API key
-                  blank to keep the existing saved key.
+                  {t(
+                    'API keys are encrypted at rest per organization. Leave API key blank to keep the existing saved key.',
+                  )}
                 </p>
               </div>
 
@@ -1075,7 +1154,7 @@ function AiSettingsPage() {
                   }
                   className="h-4 w-4 rounded border-neutral-300"
                 />
-                <span>Set as active organization default</span>
+                <span>{t('Set as active organization default')}</span>
               </label>
             </div>
 
@@ -1083,8 +1162,11 @@ function AiSettingsPage() {
               {/* Model Selection */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <label htmlFor="ai-model-select" className="text-sm font-medium">
-                    Model *
+                  <label
+                    htmlFor="ai-model-select"
+                    className="text-sm font-medium"
+                  >
+                    {t('Model *')}
                   </label>
                   <button
                     type="button"
@@ -1102,11 +1184,11 @@ function AiSettingsPage() {
                     className="text-xs text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
                   >
                     {customModelMode
-                      ? 'Choose from preset models'
-                      : 'Enter custom model ID'}
+                      ? t('Choose from preset models')
+                      : t('Enter custom model ID')}
                   </button>
                 </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
                 {customModelMode ? (
                   <input
                     id="ai-model-select"
@@ -1116,7 +1198,9 @@ function AiSettingsPage() {
                     onChange={(event) =>
                       setForm((prev) => ({ ...prev, model: event.target.value }))
                     }
-                    placeholder="e.g. claude-sonnet-4-5, gemini-2.5-pro, gpt-4.1"
+                    placeholder={t(
+                      'e.g. claude-sonnet-4-5, gemini-2.5-pro, gpt-4.1',
+                    )}
                     className={fieldClass}
                   />
                 ) : (
@@ -1131,7 +1215,8 @@ function AiSettingsPage() {
                   >
                     {availableModels.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.label} ({m.id}){m.recommended ? ' — Recommended' : ''}
+                        {m.label} ({m.id})
+                        {m.recommended ? ` — ${t('Recommended')}` : ''}
                       </option>
                     ))}
                   </select>
@@ -1141,10 +1226,10 @@ function AiSettingsPage() {
               {/* API Key */}
               <label className="block text-sm">
                 <span className="mb-1 flex items-center justify-between font-medium">
-                  <span>API Key</span>
+                  <span>{t('API Key')}</span>
                   {activeConfig?.hasSavedApiKey && (
                     <span className="font-mono text-xs text-emerald-700 dark:text-emerald-400">
-                      Saved: {activeConfig.maskedApiKey ?? '••••'}
+                      {t('Saved')}: {activeConfig.maskedApiKey ?? '••••'}
                     </span>
                   )}
                 </span>
@@ -1159,8 +1244,11 @@ function AiSettingsPage() {
                   }
                   placeholder={
                     activeConfig?.hasSavedApiKey
-                      ? 'Enter a new key to replace saved key'
-                      : `Paste ${activeConfig?.providerName ?? selectedProvider} API key`
+                      ? t('Enter a new key to replace saved key')
+                      : t('Paste {{provider}} API key', {
+                          provider:
+                            activeConfig?.providerName ?? selectedProvider,
+                        })
                   }
                   className={fieldClass}
                 />
@@ -1169,7 +1257,7 @@ function AiSettingsPage() {
               {/* Custom Base URL */}
               <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 block font-medium">
-                  Custom Endpoint / Base URL (Optional)
+                  {t('Custom Endpoint / Base URL (Optional)')}
                 </span>
                 <input
                   type="url"
@@ -1181,7 +1269,7 @@ function AiSettingsPage() {
                   }
                   placeholder={
                     FALLBACK_CATALOG[selectedProvider].defaultBaseUrl ||
-                    'Optional endpoint URL override'
+                    t('Optional endpoint URL override')
                   }
                   className={fieldClass}
                 />
@@ -1189,7 +1277,7 @@ function AiSettingsPage() {
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
-                  Temperature (0 – 2)
+                  {t('Temperature (0 – 2)')}
                 </span>
                 <input
                   type="number"
@@ -1209,7 +1297,7 @@ function AiSettingsPage() {
               </label>
 
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Max Tokens</span>
+                <span className="mb-1 block font-medium">{t('Max Tokens')}</span>
                 <input
                   type="number"
                   step="1"
@@ -1229,7 +1317,7 @@ function AiSettingsPage() {
 
               <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 block font-medium">
-                  Default System Prompt (Optional)
+                  {t('Default System Prompt (Optional)')}
                 </span>
                 <textarea
                   rows={3}
@@ -1242,7 +1330,9 @@ function AiSettingsPage() {
                       systemPrompt: event.target.value,
                     }))
                   }
-                  placeholder="Optional instructions applied to requests for this provider."
+                  placeholder={t(
+                    'Optional instructions applied to requests for this provider.',
+                  )}
                   className={fieldClass}
                 />
               </label>
@@ -1264,7 +1354,9 @@ function AiSettingsPage() {
                       onClick={() => void handleDeleteConfig()}
                       className="rounded-md border border-red-300 px-3.5 py-2 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                     >
-                      {deleting ? 'Removing...' : 'Remove configuration'}
+                      {deleting
+                        ? t('Removing...')
+                        : t('Remove configuration')}
                     </button>
                   )}
                 </div>
@@ -1274,7 +1366,7 @@ function AiSettingsPage() {
                   disabled={saving || deleting}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {saving ? 'Saving...' : 'Save AI configuration'}
+                  {saving ? t('Saving...') : t('Save AI configuration')}
                 </button>
               </div>
             )}
@@ -1286,30 +1378,32 @@ function AiSettingsPage() {
             className="space-y-4 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
           >
             <div>
-              <h2 className="text-base font-semibold">Test Prompt Generation</h2>
+              <h2 className="text-base font-semibold">
+                {t('Test Prompt Generation')}
+              </h2>
               <p className="text-xs text-neutral-500">
-                Sends a test prompt for organization{' '}
-                <span className="font-mono">{orgId}</span> using{' '}
-                <span className="font-medium">
-                  {activeConfig?.providerName ?? selectedProvider}
-                </span>{' '}
-                and model{' '}
-                <span className="font-mono">
-                  {form.model.trim() || activeConfig?.model}
-                </span>
-                .
+                {t(
+                  'Sends a test prompt for organization {{orgId}} using {{provider}} and model {{model}}.',
+                  {
+                    orgId,
+                    provider: activeConfig?.providerName ?? selectedProvider,
+                    model: form.model.trim() || activeConfig?.model || '',
+                  },
+                )}
               </p>
             </div>
 
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Prompt</span>
+              <span className="mb-1 block font-medium">{t('Prompt')}</span>
               <textarea
                 rows={3}
                 value={prompt}
                 maxLength={LIMITS.prompt}
                 disabled={!canGenerate || generating}
                 onChange={(event) => setPrompt(event.target.value)}
-                placeholder="Ask a question or test DAX / SQL / semantic model generation..."
+                placeholder={t(
+                  'Ask a question or test DAX / SQL / semantic model generation...',
+                )}
                 className={fieldClass}
               />
             </label>
@@ -1326,7 +1420,7 @@ function AiSettingsPage() {
                 disabled={!canGenerate || generating}
                 className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {generating ? 'Generating...' : 'Run test prompt'}
+                {generating ? t('Generating...') : t('Run test prompt')}
               </button>
             </div>
 
@@ -1334,12 +1428,14 @@ function AiSettingsPage() {
               <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900/60">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
                   <span>
-                    Response from <strong>{genResult.provider}</strong> (
-                    <code className="font-mono">{genResult.model}</code>)
+                    {t('Response from {{provider}} ({{model}})', {
+                      provider: genResult.provider,
+                      model: genResult.model,
+                    })}
                   </span>
                   {genResult.organizationId && (
                     <span className="font-mono">
-                      Org: {genResult.organizationId}
+                      {t('Org')}: {genResult.organizationId}
                     </span>
                   )}
                 </div>
@@ -1352,12 +1448,12 @@ function AiSettingsPage() {
         </div>
       )}
 
-      {toast && (
+      {toastMessage && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {toastMessage}
         </div>
       )}
     </main>

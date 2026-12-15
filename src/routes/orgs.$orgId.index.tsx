@@ -59,7 +59,7 @@ function Overview() {
     { label: t("Semantic models"), value: models.data?.total, icon: Boxes },
     {
       label: t("Approved models"),
-      value: models.data ? (byStatus[t("APPROVED")] ?? 0) : undefined,
+      value: models.data ? (byStatus[t("Approved")] ?? 0) : undefined,
       icon: CheckCircle2,
     },
     { label: t("Glossary terms"), value: glossary.data?.length, icon: BookOpen },
@@ -156,7 +156,7 @@ function Overview() {
             <CardTitle>{t("Pipeline")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {([t("DRAFT"), t("ENRICHED"), t("APPROVED"), t("ARCHIVED")] as ModelStatus[]).map(
+            {([t("Draft"), t("Enriched"), t("Approved"), t("Archived")] as ModelStatus[]).map(
               (s) => {
                 const n = byStatus[s] ?? 0;
                 const pct = items.length ? (n / items.length) * 100 : 0;

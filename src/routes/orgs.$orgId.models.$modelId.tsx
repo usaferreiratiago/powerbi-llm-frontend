@@ -232,14 +232,14 @@ function ModelDetail() {
         </div>
         {can(role, "ADMIN") && (
           <div className="flex shrink-0 gap-2">
-            {model.data?.status !== "APPROVED" && (
+            {model.data?.status !== t("Approved") && (
               <Button
                 variant="outline"
                 onClick={() => approveModel.mutate()}
                 disabled={approveModel.isPending}
               >
                 <ShieldCheck />
-                {t("Approve model")}
+                {t("Approve models")}
               </Button>
             )}
             <ConfirmDelete

@@ -1,11 +1,16 @@
+// src/routes/orgs.$orgId.okta.tsx
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/okta')({
-  component: OrgOktaPage,
+  component: OrgOktaRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -19,6 +24,11 @@ const API_URL = (
 
 const API_PREFIX = '/api/v1'
 const TOKEN_STORAGE_KEY = 'pbi-llm.token'
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -136,7 +146,9 @@ async function apiRequest<T>(
   if (options.requireAuth && !token) {
     throw new ApiError(
       401,
-      'You must be signed in to manage organization settings or link an Okta account.',
+      tNonHook(
+        'You must be signed in to manage organization settings or link an Okta account.',
+      ),
     )
   }
   if (token) {
@@ -155,7 +167,9 @@ async function apiRequest<T>(
   } catch {
     throw new ApiError(
       0,
-      'Unable to reach the backend API. Verify that the server is running and CORS allows this origin.',
+      tNonHook(
+        'Unable to reach the backend API. Verify that the server is running and CORS allows this origin.',
+      ),
     )
   }
 
@@ -169,7 +183,10 @@ async function apiRequest<T>(
       response.status,
       extractErrorMessage(
         body,
-        response.statusText || `Request failed with status ${response.status}.`,
+        response.statusText ||
+          tNonHook('Request failed with status {{status}}.', {
+            status: response.status,
+          }),
       ),
     )
   }
@@ -181,7 +198,22 @@ async function apiRequest<T>(
 /* Route component                                                            */
 /* -------------------------------------------------------------------------- */
 
+function OrgOktaRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <OrgOktaPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function OrgOktaPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [config, setConfig] = useState<OktaTenantConfigResponse | null>(null)
@@ -251,7 +283,7 @@ function OrgOktaPage() {
       setClientSecret('')
       setBanner({
         type: 'success',
-        message: 'Organization Okta configuration saved.',
+        message: t('Organization Okta configuration saved.'),
       })
     } catch (err) {
       setBanner({
@@ -259,7 +291,7 @@ function OrgOktaPage() {
         message:
           err instanceof Error
             ? err.message
-            : 'Unable to save organization Okta settings.',
+            : t('Unable to save organization Okta settings.'),
       })
     } finally {
       setSavingConfig(false)
@@ -296,20 +328,20 @@ function OrgOktaPage() {
         } else {
           setBanner({
             type: 'info',
-            message: 'Okta authorization URL generated.',
+            message: t('Okta authorization URL generated.'),
           })
         }
       } catch (err) {
         const message =
           err instanceof Error
             ? err.message
-            : 'Unable to initiate Okta authentication.'
+            : t('Unable to initiate Okta authentication.')
         setBanner({ type: 'error', message })
       } finally {
         setLoadingAction(null)
       }
     },
-    [orgId, issuer],
+    [orgId, issuer, t],
   )
 
   const completeCallbackFromQuery = useCallback(
@@ -351,20 +383,20 @@ function OrgOktaPage() {
         setBanner({
           type: 'success',
           message: result.linked
-            ? result.message || 'Okta account linked successfully.'
-            : 'Signed in with Okta successfully.',
+            ? result.message || t('Okta account linked successfully.')
+            : t('Signed in with Okta successfully.'),
         })
       } catch (err) {
         const message =
           err instanceof Error
             ? err.message
-            : 'Okta callback verification failed.'
+            : t('Okta callback verification failed.')
         setBanner({ type: 'error', message })
       } finally {
         setLoadingAction(null)
       }
     },
-    [],
+    [t],
   )
 
   useEffect(() => {
@@ -384,17 +416,22 @@ function OrgOktaPage() {
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
-      <header className="space-y-1">
-        <p className="font-mono text-xs text-neutral-500">
-          Organization: {orgId}
-        </p>
-        <h1 className="text-2xl font-semibold">
-          Multi-Tenant Okta Single Sign-On (OIDC)
-        </h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Configure per-organization Okta credentials and run SSO login or
-          account linking for this tenant.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <p className="font-mono text-xs text-neutral-500">
+            {t('Organization')}: {orgId}
+          </p>
+          <h1 className="text-2xl font-semibold">
+            {t('Multi-Tenant Okta Single Sign-On (OIDC)')}
+          </h1>
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            {t(
+              'Configure per-organization Okta credentials and run SSO login or account linking for this tenant.',
+            )}
+          </p>
+        </div>
+
+        <LanguageCookieSwitcher showLabel align="right" />
       </header>
 
       {banner && (
@@ -411,50 +448,56 @@ function OrgOktaPage() {
           {banner.message}
         </div>
       )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       <section className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">
-              Organization Okta Configuration
+              {t('Organization Okta Configuration')}
             </h2>
             <p className="text-xs text-neutral-500">
-              Source: {config?.source ?? 'environment'} · Secret:{' '}
+              {t('Source')}: {config?.source ?? t('environment')} ·{' '}
+              {t('Secret')}:{' '}
               {config?.clientSecretHint ??
-                (config?.hasClientSecret ? 'Configured' : 'Not set')}
+                (config?.hasClientSecret ? t('Configured') : t('Not set'))}
             </p>
           </div>
           <span className="rounded-full border border-neutral-300 px-3 py-1 font-mono text-xs dark:border-neutral-700">
-            Session Token: {hasSessionToken ? 'Present' : 'Not signed in'}
+            {t('Session Token')}:{' '}
+            {hasSessionToken ? t('Present') : t('Not signed in')}
           </span>
         </div>
 
         <form onSubmit={handleSaveConfig} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Okta Issuer URL</span>
+              <span className="mb-1 block font-medium">
+                {t('Okta Issuer URL')}
+              </span>
               <input
                 type="url"
                 value={issuer}
                 onChange={(e) => setIssuer(e.target.value)}
-                placeholder="https://your-org.okta.com/oauth2/default"
-                className={`${fieldClass} font-mono`}
-              />
-            </label>
-
-            <label className="block text-sm">
-              <span className="mb-1 block font-medium">Okta Client ID</span>
-              <input
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                placeholder="0oa1234567890abcdef"
+                placeholder={t('https://your-org.okta.com/oauth2/default')}
                 className={`${fieldClass} font-mono`}
               />
             </label>
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Okta Client Secret
+                {t('Okta Client ID')}
+              </span>
+              <input
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder={t('0oa1234567890abcdef')}
+                className={`${fieldClass} font-mono`}
+              />
+            </label>
+
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">
+                {t('Okta Client Secret')}
               </span>
               <input
                 type="password"
@@ -463,30 +506,36 @@ function OrgOktaPage() {
                 autoComplete="off"
                 placeholder={
                   config?.hasClientSecret
-                    ? 'Saved (enter a new value to replace)'
-                    : 'Enter Okta client secret'
+                    ? t('Saved (enter a new value to replace)')
+                    : t('Enter Okta client secret')
                 }
                 className={`${fieldClass} font-mono`}
               />
             </label>
 
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Redirect URI</span>
+              <span className="mb-1 block font-medium">
+                {t('Redirect URI')}
+              </span>
               <input
                 type="url"
                 value={redirectUri}
                 onChange={(e) => setRedirectUri(e.target.value)}
-                placeholder="http://localhost:3000/api/v1/auth/okta/callback"
+                placeholder={t(
+                  'http://localhost:3000/api/v1/auth/okta/callback',
+                )}
                 className={`${fieldClass} font-mono`}
               />
             </label>
 
             <label className="block text-sm sm:col-span-2">
-              <span className="mb-1 block font-medium">OIDC Scopes</span>
+              <span className="mb-1 block font-medium">
+                {t('OIDC Scopes')}
+              </span>
               <input
                 value={scopes}
                 onChange={(e) => setScopes(e.target.value)}
-                placeholder="openid profile email"
+                placeholder={t('openid profile email')}
                 className={`${fieldClass} font-mono`}
               />
             </label>
@@ -500,7 +549,7 @@ function OrgOktaPage() {
                 onChange={(e) => setIsActive(e.target.checked)}
                 className="size-4 rounded border"
               />
-              Okta SSO active for this organization
+              {t('Okta SSO active for this organization')}
             </label>
 
             <button
@@ -508,14 +557,16 @@ function OrgOktaPage() {
               disabled={savingConfig || !hasSessionToken}
               className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              {savingConfig ? 'Saving...' : 'Save Okta Configuration'}
+              {savingConfig ? t('Saving...') : t('Save Okta Configuration')}
             </button>
           </div>
         </form>
       </section>
 
       <section className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-        <h2 className="text-base font-semibold">Okta Authorization Flow</h2>
+        <h2 className="text-base font-semibold">
+          {t('Okta Authorization Flow')}
+        </h2>
 
         <div className="flex flex-wrap gap-3">
           <button
@@ -524,7 +575,9 @@ function OrgOktaPage() {
             onClick={() => void startOktaFlow('login', true)}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
-            {loadingAction === 'login' ? 'Redirecting...' : 'Sign in with Okta'}
+            {loadingAction === 'login'
+              ? t('Redirecting...')
+              : t('Sign in with Okta')}
           </button>
 
           <button
@@ -534,8 +587,8 @@ function OrgOktaPage() {
             className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
             {loadingAction === 'link'
-              ? 'Redirecting...'
-              : 'Link Okta to Current User'}
+              ? t('Redirecting...')
+              : t('Link Okta to Current User')}
           </button>
 
           <button
@@ -544,14 +597,14 @@ function OrgOktaPage() {
             onClick={() => void startOktaFlow('login', false)}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            Preview Login URL
+            {t('Preview Login URL')}
           </button>
         </div>
 
         {authorizationUrl && (
           <div className="space-y-1 rounded-md border border-neutral-200 bg-neutral-50 p-3 dark:border-neutral-800 dark:bg-neutral-900">
             <p className="text-xs font-medium text-neutral-500">
-              Generated Authorization URL
+              {t('Generated Authorization URL')}
             </p>
             <p className="break-all font-mono text-xs">{authorizationUrl}</p>
           </div>
@@ -560,7 +613,9 @@ function OrgOktaPage() {
 
       {callbackResult && (
         <section className="space-y-2 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-          <h2 className="text-base font-semibold">Latest Okta Callback Result</h2>
+          <h2 className="text-base font-semibold">
+            {t('Latest Okta Callback Result')}
+          </h2>
           <pre className="overflow-auto rounded-md bg-neutral-950 p-4 font-mono text-xs text-neutral-100">
             {JSON.stringify(callbackResult, null, 2)}
           </pre>

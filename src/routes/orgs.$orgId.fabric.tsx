@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.fabric.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,14 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
 } from 'react'
-import type { FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
 import { FabricSettingsPanel } from '@/components/fabric/FabricSettingsPanel'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/fabric')({
-  component: FabricPage,
+  component: FabricRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -53,6 +59,11 @@ const LIMITS = {
 
 /** Debounce window (ms) applied before auto-syncing on token input change. */
 const TOKEN_AUTOSYNC_DEBOUNCE_MS = 800
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -366,7 +377,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -374,7 +387,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -393,7 +406,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -420,14 +436,18 @@ function parseJsonObject(
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return {
         ok: false,
-        error: `${fieldLabel} must be a valid JSON object.`,
+        error: tNonHook('{{fieldLabel}} must be a valid JSON object.', {
+          fieldLabel,
+        }),
       }
     }
     return { ok: true, value: parsed as Record<string, unknown> }
   } catch {
     return {
       ok: false,
-      error: `${fieldLabel} contains invalid JSON.`,
+      error: tNonHook('{{fieldLabel}} contains invalid JSON.', {
+        fieldLabel,
+      }),
     }
   }
 }
@@ -447,16 +467,23 @@ function isApiError(error: unknown): error is ApiError {
 function formatApiError(error: unknown, fallback: string): string {
   if (isApiError(error)) {
     if (error.status === 401) {
-      return 'Authentication failed. Missing or expired app access token. Please sign in again.'
+      return tNonHook(
+        'Authentication failed. Missing or expired app access token. Please sign in again.',
+      )
     }
     if (error.status === 403) {
-      return 'You do not have permission to perform this Fabric action in this organization.'
+      return tNonHook(
+        'You do not have permission to perform this Fabric action in this organization.',
+      )
     }
     if (error.status === 404) {
-      return 'Organization or Fabric endpoint was not found.'
+      return tNonHook('Organization or Fabric endpoint was not found.')
     }
     if (error.status === 500) {
-      return `${error.message} If saved credentials fail to decrypt after changing encryption/JWT keys, re-save the Fabric configuration panel above.`
+      return tNonHook(
+        '{{message}} If saved credentials fail to decrypt after changing encryption/JWT keys, re-save the Fabric configuration panel above.',
+        { message: error.message },
+      )
     }
     if (error.status === 502 && error.body && typeof error.body === 'object') {
       const body = error.body as ApiErrorResponse
@@ -464,19 +491,23 @@ function formatApiError(error: unknown, fallback: string): string {
         const authHint = body.wwwAuthenticate
           ? ` (${body.wwwAuthenticate})`
           : ''
-        return (
-          `Microsoft Fabric rejected the bearer token (401 Unauthorized)${authHint}. ` +
-          `The hosted Fabric MCP endpoint only accepts a delegated Microsoft Entra ID user token whose audience is ${FABRIC_MCP_DELEGATED_SCOPE}. ` +
-          `Paste a fresh delegated token (obtained with that scope via the authorization-code flow, with the delegated Power BI permissions consented) in the "Direct Bearer Access Token" field above. ` +
-          `Client-credentials (app-only) tokens and tokens issued for https://analysis.windows.net/powerbi/api/.default are rejected.`
+        return tNonHook(
+          'Microsoft Fabric rejected the bearer token (401 Unauthorized){{authHint}}. The hosted Fabric MCP endpoint only accepts a delegated Microsoft Entra ID user token whose audience is {{scope}}. Paste a fresh delegated token (obtained with that scope via the authorization-code flow, with the delegated Power BI permissions consented) in the "Direct Bearer Access Token" field above. Client-credentials (app-only) tokens and tokens issued for https://analysis.windows.net/powerbi/api/.default are rejected.',
+          {
+            authHint,
+            scope: FABRIC_MCP_DELEGATED_SCOPE,
+          },
         )
       }
       if (body.details) {
-        return `${error.message} Details: ${
+        const detailsText =
           typeof body.details === 'string'
             ? body.details
             : JSON.stringify(body.details)
-        }`
+        return tNonHook('{{message}} Details: {{details}}', {
+          message: error.message,
+          details: detailsText,
+        })
       }
     }
     if (error.status === 503) {
@@ -494,7 +525,22 @@ function formatApiError(error: unknown, fallback: string): string {
 /* Fabric page                                                                */
 /* -------------------------------------------------------------------------- */
 
+function FabricRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <FabricPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function FabricPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [status, setStatus] = useState<FabricStatusResponse | null>(null)
@@ -651,7 +697,7 @@ function FabricPage() {
         setStatusError(
           formatApiError(
             error,
-            'An unexpected error occurred while loading Fabric status.',
+            t('An unexpected error occurred while loading Fabric status.'),
           ),
         )
       } finally {
@@ -660,7 +706,7 @@ function FabricPage() {
         }
       }
     },
-    [orgId],
+    [orgId, t],
   )
 
   const syncTools = useCallback(async () => {
@@ -686,7 +732,10 @@ function FabricPage() {
 
       if (response.error) {
         setToolsError(
-          `MCP error (${response.error.code}): ${response.error.message}`,
+          t('MCP error ({{code}}): {{message}}', {
+            code: response.error.code,
+            message: response.error.message,
+          }),
         )
         return
       }
@@ -707,7 +756,7 @@ function FabricPage() {
       setToolsError(
         formatApiError(
           error,
-          'Failed to list tools from the Fabric Power BI MCP endpoint.',
+          t('Failed to list tools from the Fabric Power BI MCP endpoint.'),
         ),
       )
     } finally {
@@ -715,7 +764,7 @@ function FabricPage() {
         setToolsLoading(false)
       }
     }
-  }, [orgId, buildMcpContext])
+  }, [orgId, buildMcpContext, t])
 
   // Reset tenant-scoped state on org switch.
   useEffect(() => {
@@ -807,25 +856,29 @@ function FabricPage() {
 
     const name = selectedToolName.trim()
     if (!name) {
-      setToolActionError('Tool name is required.')
+      setToolActionError(t('Tool name is required.'))
       return
     }
 
     if (name.length > LIMITS.toolName) {
       setToolActionError(
-        `Tool name must be at most ${LIMITS.toolName} characters.`,
+        t('Tool name must be at most {{max}} characters.', {
+          max: LIMITS.toolName,
+        }),
       )
       return
     }
 
     if (toolArgumentsText.length > LIMITS.jsonPayload) {
       setToolActionError(
-        `Arguments JSON must be at most ${LIMITS.jsonPayload} characters.`,
+        t('Arguments JSON must be at most {{max}} characters.', {
+          max: LIMITS.jsonPayload,
+        }),
       )
       return
     }
 
-    const parsedArgs = parseJsonObject(toolArgumentsText, 'Arguments')
+    const parsedArgs = parseJsonObject(toolArgumentsText, t('Arguments'))
     if (!parsedArgs.ok) {
       setToolActionError(parsedArgs.error)
       return
@@ -861,12 +914,15 @@ function FabricPage() {
 
       if (response.error) {
         setToolActionError(
-          `MCP error (${response.error.code}): ${response.error.message}`,
+          t('MCP error ({{code}}): {{message}}', {
+            code: response.error.code,
+            message: response.error.message,
+          }),
         )
       }
     } catch (error) {
       setToolActionError(
-        formatApiError(error, 'Failed to execute Fabric MCP tool.'),
+        formatApiError(error, t('Failed to execute Fabric MCP tool.')),
       )
     } finally {
       setExecutingTool(false)
@@ -882,25 +938,29 @@ function FabricPage() {
 
     const method = rpcMethod.trim()
     if (!method) {
-      setRpcActionError('JSON-RPC method is required.')
+      setRpcActionError(t('JSON-RPC method is required.'))
       return
     }
 
     if (method.length > LIMITS.method) {
       setRpcActionError(
-        `Method must be at most ${LIMITS.method} characters.`,
+        t('Method must be at most {{max}} characters.', {
+          max: LIMITS.method,
+        }),
       )
       return
     }
 
     if (rpcParamsText.length > LIMITS.jsonPayload) {
       setRpcActionError(
-        `Params JSON must be at most ${LIMITS.jsonPayload} characters.`,
+        t('Params JSON must be at most {{max}} characters.', {
+          max: LIMITS.jsonPayload,
+        }),
       )
       return
     }
 
-    const parsedParams = parseJsonObject(rpcParamsText, 'Params')
+    const parsedParams = parseJsonObject(rpcParamsText, t('Params'))
     if (!parsedParams.ok) {
       setRpcActionError(parsedParams.error)
       return
@@ -926,12 +986,18 @@ function FabricPage() {
 
       if (response.error) {
         setRpcActionError(
-          `MCP error (${response.error.code}): ${response.error.message}`,
+          t('MCP error ({{code}}): {{message}}', {
+            code: response.error.code,
+            message: response.error.message,
+          }),
         )
       }
     } catch (error) {
       setRpcActionError(
-        formatApiError(error, 'Failed to send JSON-RPC request to Fabric MCP.'),
+        formatApiError(
+          error,
+          t('Failed to send JSON-RPC request to Fabric MCP.'),
+        ),
       )
     } finally {
       setSendingRpc(false)
@@ -964,22 +1030,22 @@ function FabricPage() {
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-semibold">
-              Microsoft Fabric Power BI MCP
+              {t('Microsoft Fabric Power BI MCP')}
             </h1>
             <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
-              Org: {orgId}
+              {t('Org: {{orgId}}', { orgId })}
             </span>
           </div>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Manage multi-tenant Microsoft Entra ID and Power BI settings, inspect
-            MCP tools, execute Power BI queries or metadata tools, and send
-            JSON-RPC 2.0 calls against your organization&apos;s Fabric Power BI
-            MCP endpoint.
+            {t(
+              "Manage multi-tenant Microsoft Entra ID and Power BI settings, inspect MCP tools, execute Power BI queries or metadata tools, and send JSON-RPC 2.0 calls against your organization's Fabric Power BI MCP endpoint.",
+            )}
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
           <button
             type="button"
             onClick={() => {
@@ -990,7 +1056,7 @@ function FabricPage() {
             disabled={statusLoading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            {statusLoading ? 'Checking...' : 'Refresh status'}
+            {statusLoading ? t('Checking...') : t('Refresh status')}
           </button>
 
           <button
@@ -999,19 +1065,19 @@ function FabricPage() {
             disabled={toolsLoading || !hasAuthContextAvailable}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {toolsLoading ? 'Loading tools...' : 'Sync MCP tools'}
+            {toolsLoading ? t('Loading tools...') : t('Sync MCP tools')}
           </button>
         </div>
       </header>
 
       {/* Connection status summary */}
       <section
-        aria-label="Fabric connection status"
+        aria-label={t('Fabric connection status')}
         className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         {statusLoading && !status && (
           <p className="text-sm text-neutral-500">
-            Loading Fabric connection status...
+            {t('Loading Fabric connection status...')}
           </p>
         )}
 
@@ -1023,56 +1089,61 @@ function FabricPage() {
             <p>{statusError}</p>
           </div>
         )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
         {status && (
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-                MCP Endpoint
+                {t('MCP Endpoint')}
               </dt>
               <dd className="mt-1 break-all font-mono text-sm">
                 {status.endpoint}
               </dd>
               {(status.queryTool || status.schemaTool) && (
                 <dd className="mt-1 font-mono text-xs text-neutral-500">
-                  Query: {status.queryTool ?? 'ExecuteQuery'} · Schema:{' '}
-                  {status.schemaTool ?? 'GetSemanticModelSchema'}
+                  {t('Query: {{queryTool}} · Schema: {{schemaTool}}', {
+                    queryTool: status.queryTool ?? 'ExecuteQuery',
+                    schemaTool: status.schemaTool ?? 'GetSemanticModelSchema',
+                  })}
                 </dd>
               )}
             </div>
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-                Auth &amp; Config Source
+                {t('Auth & Config Source')}
               </dt>
               <dd className="mt-1 text-sm font-medium">
                 {hostedEndpointNeedsToken
                   ? hasTokenOverride
-                    ? `Ready (Delegated Token Override · ${status.configSource ?? 'environment'})`
-                    : 'Delegated User Token Required'
+                    ? t('Ready (Delegated Token Override · {{source}})', {
+                        source: t(status.configSource ?? 'environment'),
+                      })
+                    : t('Delegated User Token Required')
                   : hasBackendCredentials
-                    ? `Ready (${
-                        status.hasServicePrincipal
-                          ? 'OAuth2 Service Principal'
-                          : 'Static Token'
-                      } · ${status.configSource ?? 'environment'})`
+                    ? t('Ready ({{authType}} · {{source}})', {
+                        authType: status.hasServicePrincipal
+                          ? t('OAuth2 Service Principal')
+                          : t('Static Token'),
+                        source: t(status.configSource ?? 'environment'),
+                      })
                     : hasAuthContextAvailable
-                      ? 'Ready (Tenant / Session Context)'
-                      : 'Not configured (Save tenant settings below)'}
+                      ? t('Ready (Tenant / Session Context)')
+                      : t('Not configured (Save tenant settings below)')}
               </dd>
               {hostedEndpointNeedsToken && (
                 <>
                   <dd className="mt-1 text-xs text-neutral-500">
-                    Required scope:{' '}
+                    {t('Required scope:')}{' '}
                     <code className="font-mono">
                       {status.oauthScope ?? FABRIC_MCP_DELEGATED_SCOPE}
                     </code>
                   </dd>
                   {!hasTokenOverride && (
                     <dd className="mt-1 text-xs text-amber-600 dark:text-amber-400">
-                      Paste a delegated user token in the “Direct Bearer Access
-                      Token” field below. Client-credentials tokens are rejected
-                      by this endpoint.
+                      {t(
+                        'Paste a delegated user token in the “Direct Bearer Access Token” field below. Client-credentials tokens are rejected by this endpoint.',
+                      )}
                     </dd>
                   )}
                 </>
@@ -1081,11 +1152,15 @@ function FabricPage() {
 
             <div>
               <dt className="text-xs font-medium uppercase tracking-wide text-neutral-500">
-                Organization Semantic Models
+                {t('Organization Semantic Models')}
               </dt>
               <dd className="mt-1 text-sm font-medium">
                 {status.semanticModelCount}
-                {status.pbiWorkspaceId ? ` · WS: ${status.pbiWorkspaceId}` : ''}
+                {status.pbiWorkspaceId
+                  ? t(' · WS: {{workspaceId}}', {
+                      workspaceId: status.pbiWorkspaceId,
+                    })
+                  : ''}
               </dd>
             </div>
           </dl>
@@ -1097,12 +1172,12 @@ function FabricPage() {
 
       {/* Optional workspace, TMDL version & bearer token override controls */}
       <section
-        aria-label="Fabric session overrides"
+        aria-label={t('Fabric session overrides')}
         className="grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 md:grid-cols-3 dark:border-neutral-800"
       >
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Fabric Workspace ID Override (optional)
+            {t('Fabric Workspace ID Override (optional)')}
           </span>
           <input
             value={workspaceId}
@@ -1111,7 +1186,7 @@ function FabricPage() {
             placeholder={
               defaultWorkspaceId ||
               status?.pbiWorkspaceId ||
-              'e.g. 00000000-0000-0000-0000-000000000000'
+              t('e.g. 00000000-0000-0000-0000-000000000000')
             }
             className={fieldClass}
           />
@@ -1119,34 +1194,39 @@ function FabricPage() {
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            TMDL Version (optional)
+            {t('TMDL Version (optional)')}
           </span>
           <input
             value={tmdlVersion}
             onChange={(event) => setTmdlVersion(event.target.value)}
             maxLength={LIMITS.tmdlVersion}
-            placeholder="e.g. original or enriched"
+            placeholder={t('e.g. original or enriched')}
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Direct Bearer Access Token (optional override)
+            {t('Direct Bearer Access Token (optional override)')}
           </span>
           <input
             type="password"
             value={accessTokenOverride}
             onChange={(event) => setAccessTokenOverride(event.target.value)}
-            placeholder="Paste Microsoft Entra ID bearer token (without 'Bearer ')"
+            placeholder={t(
+              "Paste Microsoft Entra ID bearer token (without 'Bearer ')",
+            )}
             autoComplete="off"
             className={fieldClass}
           />
           <span className="mt-1 block text-xs text-neutral-500">
-            The hosted Fabric MCP endpoint only accepts delegated user tokens
-            scoped to{' '}
+            {t(
+              'The hosted Fabric MCP endpoint only accepts delegated user tokens scoped to',
+            )}{' '}
             <code className="font-mono">{FABRIC_MCP_DELEGATED_SCOPE}</code>{' '}
-            (authorization-code flow). Client-credentials tokens are rejected.
+            {t(
+              '(authorization-code flow). Client-credentials tokens are rejected.',
+            )}
           </span>
         </label>
       </section>
@@ -1155,7 +1235,7 @@ function FabricPage() {
       <div className="space-y-4">
         <div
           role="tablist"
-          aria-label="Fabric MCP modes"
+          aria-label={t('Fabric MCP modes')}
           className="flex gap-2"
         >
           <button
@@ -1169,7 +1249,7 @@ function FabricPage() {
                 : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
             }`}
           >
-            MCP Tools &amp; Execution
+            {t('MCP Tools & Execution')}
           </button>
 
           <button
@@ -1183,7 +1263,7 @@ function FabricPage() {
                 : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
             }`}
           >
-            Raw JSON-RPC 2.0
+            {t('Raw JSON-RPC 2.0')}
           </button>
         </div>
 
@@ -1191,12 +1271,14 @@ function FabricPage() {
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Available tools list */}
             <section
-              aria-label="Available MCP tools"
+              aria-label={t('Available MCP tools')}
               className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <h2 className="text-base font-semibold">
-                  Available Tools ({filteredTools.length})
+                  {t('Available Tools ({{count}})', {
+                    count: filteredTools.length,
+                  })}
                 </h2>
               </div>
 
@@ -1204,14 +1286,14 @@ function FabricPage() {
                 type="search"
                 value={toolFilter}
                 onChange={(event) => setToolFilter(event.target.value)}
-                placeholder="Filter tools by name or description..."
-                aria-label="Filter MCP tools"
+                placeholder={t('Filter tools by name or description...')}
+                aria-label={t('Filter MCP tools')}
                 className={`mb-3 ${fieldClass}`}
               />
 
               {toolsLoading && (
                 <p className="py-6 text-center text-sm text-neutral-500">
-                  Fetching tools from Fabric MCP...
+                  {t('Fetching tools from Fabric MCP...')}
                 </p>
               )}
 
@@ -1227,10 +1309,17 @@ function FabricPage() {
               {!toolsLoading && !toolsError && filteredTools.length === 0 && (
                 <p className="py-6 text-center text-sm text-neutral-500">
                   {requiresDelegatedTokenWithoutOverride
-                    ? `Paste a valid delegated Microsoft Entra ID user token scoped to ${FABRIC_MCP_DELEGATED_SCOPE} above — tools will sync automatically, or click "Sync MCP tools".`
+                    ? t(
+                        'Paste a valid delegated Microsoft Entra ID user token scoped to {{scope}} above — tools will sync automatically, or click "Sync MCP tools".',
+                        { scope: FABRIC_MCP_DELEGATED_SCOPE },
+                      )
                     : hasAuthContextAvailable
-                      ? 'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.'
-                      : 'Save tenant Power BI settings above or paste a bearer token to begin.'}
+                      ? t(
+                          'No MCP tools loaded yet. Click "Sync MCP tools" or enter a tool name directly on the right.',
+                        )
+                      : t(
+                          'Save tenant Power BI settings above or paste a bearer token to begin.',
+                        )}
                 </p>
               )}
 
@@ -1268,19 +1357,25 @@ function FabricPage() {
 
             {/* Tool execution form */}
             <section
-              aria-label="Execute MCP tool"
+              aria-label={t('Execute MCP tool')}
               className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
             >
-              <h2 className="mb-4 text-base font-semibold">Execute Tool</h2>
+              <h2 className="mb-4 text-base font-semibold">
+                {t('Execute Tool')}
+              </h2>
 
               <form onSubmit={handleCallTool} className="space-y-4">
                 <label className="block text-sm">
-                  <span className="mb-1 block font-medium">Tool Name</span>
+                  <span className="mb-1 block font-medium">
+                    {t('Tool Name')}
+                  </span>
                   <input
                     value={selectedToolName}
                     onChange={(event) => setSelectedToolName(event.target.value)}
                     maxLength={LIMITS.toolName}
-                    placeholder="e.g. ExecuteQuery or GetSemanticModelSchema"
+                    placeholder={t(
+                      'e.g. ExecuteQuery or GetSemanticModelSchema',
+                    )}
                     required
                     className={`${fieldClass} font-mono`}
                   />
@@ -1288,7 +1383,7 @@ function FabricPage() {
 
                 <label className="block text-sm">
                   <span className="mb-1 block font-medium">
-                    Arguments (JSON object)
+                    {t('Arguments (JSON object)')}
                   </span>
                   <textarea
                     value={toolArgumentsText}
@@ -1314,7 +1409,7 @@ function FabricPage() {
                     disabled={executingTool || !hasAuthContextAvailable}
                     className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    {executingTool ? 'Executing...' : 'Run tool'}
+                    {executingTool ? t('Executing...') : t('Run tool')}
                   </button>
                 </div>
               </form>
@@ -1324,21 +1419,21 @@ function FabricPage() {
 
         {activeTab === 'rpc' && (
           <section
-            aria-label="Raw JSON-RPC request"
+            aria-label={t('Raw JSON-RPC request')}
             className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
           >
             <h2 className="mb-4 text-base font-semibold">
-              JSON-RPC 2.0 Request
+              {t('JSON-RPC 2.0 Request')}
             </h2>
 
             <form onSubmit={handleSendRpc} className="space-y-4">
               <label className="block text-sm">
-                <span className="mb-1 block font-medium">Method</span>
+                <span className="mb-1 block font-medium">{t('Method')}</span>
                 <input
                   value={rpcMethod}
                   onChange={(event) => setRpcMethod(event.target.value)}
                   maxLength={LIMITS.method}
-                  placeholder="e.g. initialize, tools/list, tools/call"
+                  placeholder={t('e.g. initialize, tools/list, tools/call')}
                   required
                   className={`${fieldClass} font-mono`}
                 />
@@ -1346,7 +1441,7 @@ function FabricPage() {
 
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
-                  Params (JSON object)
+                  {t('Params (JSON object)')}
                 </span>
                 <textarea
                   value={rpcParamsText}
@@ -1371,7 +1466,7 @@ function FabricPage() {
                   disabled={sendingRpc || !hasAuthContextAvailable}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {sendingRpc ? 'Sending...' : 'Send JSON-RPC'}
+                  {sendingRpc ? t('Sending...') : t('Send JSON-RPC')}
                 </button>
               </div>
             </form>
@@ -1381,11 +1476,13 @@ function FabricPage() {
 
       {/* Last JSON-RPC response viewer */}
       <section
-        aria-label="MCP response output"
+        aria-label={t('MCP response output')}
         className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">Latest MCP Response</h2>
+          <h2 className="text-base font-semibold">
+            {t('Latest MCP Response')}
+          </h2>
 
           {lastRpcResponse && (
             <button
@@ -1393,7 +1490,7 @@ function FabricPage() {
               onClick={() => setLastRpcResponse(null)}
               className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              Clear
+              {t('Clear')}
             </button>
           )}
         </div>
@@ -1404,7 +1501,7 @@ function FabricPage() {
           </pre>
         ) : (
           <p className="text-sm text-neutral-500">
-            No MCP response received yet.
+            {t('No MCP response received yet.')}
           </p>
         )}
       </section>

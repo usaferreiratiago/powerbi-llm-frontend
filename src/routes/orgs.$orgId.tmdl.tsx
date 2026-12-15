@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.tmdl.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type FormEvent,
 } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/tmdl')({
-  component: TmdlPage,
+  component: TmdlRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -35,6 +42,11 @@ const LIMITS = {
   workspaceId: 120,
   jsonPayload: 20000,
 } as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -357,7 +369,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -365,7 +379,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
     return undefined as T
@@ -378,7 +392,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
 
@@ -409,7 +426,22 @@ function isApiError(error: unknown): error is ApiError {
 /* TMDL Page                                                                  */
 /* -------------------------------------------------------------------------- */
 
+function TmdlRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <TmdlPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function TmdlPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [documents, setDocuments] = useState<TmdlDocument[]>([])
@@ -443,7 +475,7 @@ function TmdlPage() {
 
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setToast] = useState<string | null>(null)
 
   const requestId = useRef(0)
 
@@ -547,26 +579,32 @@ function TmdlPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to view TMDL documents for this organization.',
+            t(
+              'You do not have permission to view TMDL documents for this organization.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization was not found.')
+          setLoadError(t('Organization was not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading TMDL documents.')
+        setLoadError(
+          t('An unexpected error occurred while loading TMDL documents.'),
+        )
       }
     } finally {
       if (currentRequest === requestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId])
+  }, [orgId, t])
 
   useEffect(() => {
     void loadData()
@@ -576,7 +614,7 @@ function TmdlPage() {
   }, [loadData])
 
   useEffect(() => {
-    if (!toast) {
+    if (!statusToast) {
       return
     }
     const timeout = window.setTimeout(() => {
@@ -585,7 +623,7 @@ function TmdlPage() {
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [statusToast])
 
   const selectedDoc = useMemo(
     () => documents.find((d) => d.id === selectedDocId) ?? null,
@@ -616,20 +654,26 @@ function TmdlPage() {
     const trimmedRaw = rawContent.trim()
 
     if (!trimmedName) {
-      setCreateError('Document name is required.')
+      setCreateError(t('Document name is required.'))
       return
     }
     if (trimmedName.length > LIMITS.name) {
-      setCreateError(`Document name must be at most ${LIMITS.name} characters.`)
+      setCreateError(
+        t('Document name must be at most {{max}} characters.', {
+          max: LIMITS.name,
+        }),
+      )
       return
     }
     if (!trimmedRaw) {
-      setCreateError('Original TMDL content is required.')
+      setCreateError(t('Original TMDL content is required.'))
       return
     }
     if (trimmedRaw.length > LIMITS.rawContent) {
       setCreateError(
-        `TMDL content must be at most ${LIMITS.rawContent} characters.`,
+        t('TMDL content must be at most {{max}} characters.', {
+          max: LIMITS.rawContent,
+        }),
       )
       return
     }
@@ -654,12 +698,16 @@ function TmdlPage() {
       setActiveTab('raw')
       setName('')
       setRawContent('')
-      setToast(`Stored original TMDL "${created.name}".`)
+      setToast(
+        t('Stored original TMDL "{{name}}".', { name: created.name }),
+      )
     } catch (error) {
       if (isApiError(error)) {
         setCreateError(error.message)
       } else {
-        setCreateError('An unexpected error occurred while storing TMDL.')
+        setCreateError(
+          t('An unexpected error occurred while storing TMDL.'),
+        )
       }
     } finally {
       setCreating(false)
@@ -687,7 +735,7 @@ function TmdlPage() {
             useAi,
             syncToGlossary: useAi ? syncToGlossary : false,
             enrichmentStatus:
-              enrichmentStatus.trim() || 'Enriched - AI + Glossary',
+              enrichmentStatus.trim() || t('Enriched - AI + Glossary'),
             ...(instructions.trim()
               ? { instructions: instructions.trim() }
               : {}),
@@ -723,14 +771,21 @@ function TmdlPage() {
       setActiveTab('enriched')
       setToast(
         newlyCreated.length > 0
-          ? `Enriched "${updated.name}" and added ${newlyCreated.length} new term(s) to Glossary.`
-          : `Enriched "${updated.name}" with AI & Glossary.`,
+          ? t(
+              'Enriched "{{name}}" and added {{count}} new term(s) to Glossary.',
+              { name: updated.name, count: newlyCreated.length },
+            )
+          : t('Enriched "{{name}}" with AI & Glossary.', {
+              name: updated.name,
+            }),
       )
     } catch (error) {
       if (isApiError(error)) {
         setEnrichError(error.message)
       } else {
-        setEnrichError('An unexpected error occurred during TMDL enrichment.')
+        setEnrichError(
+          t('An unexpected error occurred during TMDL enrichment.'),
+        )
       }
     } finally {
       setEnriching(false)
@@ -756,7 +811,7 @@ function TmdlPage() {
         }
         return remaining
       })
-      setToast(`Deleted "${doc.name}".`)
+      setToast(t('Deleted "{{name}}".', { name: doc.name }))
     } catch (error) {
       if (isApiError(error)) {
         setEnrichError(error.message)
@@ -767,9 +822,11 @@ function TmdlPage() {
   const handleCopy = async (content: string, label: string) => {
     try {
       await navigator.clipboard.writeText(content)
-      setToast(`Copied ${label} TMDL to clipboard.`)
+      setToast(
+        t('Copied {{label}} TMDL to clipboard.', { label: t(label) }),
+      )
     } catch {
-      setToast('Unable to copy to clipboard.')
+      setToast(t('Unable to copy to clipboard.'))
     }
   }
 
@@ -804,24 +861,27 @@ function TmdlPage() {
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">
-            Power BI TMDL Storage & Enrichment
+            {t('Power BI TMDL Storage & Enrichment')}
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Store original unannotated Power BI TMDL definitions, enrich them
-            using your organization glossary and AI, and automatically register
-            newly discovered terms into the Glossary database.
+            {t(
+              'Store original unannotated Power BI TMDL definitions, enrich them using your organization glossary and AI, and automatically register newly discovered terms into the Glossary database.',
+            )}
           </p>
         </div>
 
-        <div className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs dark:border-neutral-800">
-          Glossary Terms Loaded:{' '}
-          <span className="font-semibold">{glossaryTerms.length}</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="rounded-md border border-neutral-200 px-3 py-1.5 text-xs dark:border-neutral-800">
+            {t('Glossary Terms Loaded')}:{' '}
+            <span className="font-semibold">{glossaryTerms.length}</span>
+          </div>
+          <LanguageCookieSwitcher showLabel align="right" />
         </div>
       </header>
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading TMDL documents...
+          {t('Loading TMDL documents...')}
         </p>
       )}
 
@@ -836,7 +896,7 @@ function TmdlPage() {
             onClick={() => void loadData()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
@@ -851,14 +911,15 @@ function TmdlPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-semibold">
-                  Store Original Raw TMDL (Power BI Export)
+                  {t('Store Original Raw TMDL (Power BI Export)')}
                 </h2>
                 <p className="text-xs text-neutral-500">
-                  Saved unmodified as the source of truth before applying
-                  glossary and AI annotations.
+                  {t(
+                    'Saved unmodified as the source of truth before applying glossary and AI annotations.',
+                  )}
                 </p>
               </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
               <div className="flex items-center gap-3">
                 <button
                   type="button"
@@ -869,10 +930,10 @@ function TmdlPage() {
                   }}
                   className="text-xs text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400"
                 >
-                  Load sample TMDL
+                  {t('Load sample TMDL')}
                 </button>
                 <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
-                  <span>Import .tmdl file</span>
+                  <span>{t('Import .tmdl file')}</span>
                   <input
                     type="file"
                     accept=".tmdl,.txt"
@@ -886,20 +947,22 @@ function TmdlPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block text-sm sm:col-span-2">
-                <span className="mb-1 block font-medium">Document Name *</span>
+                <span className="mb-1 block font-medium">
+                  {t('Document Name *')}
+                </span>
                 <input
                   value={name}
                   maxLength={LIMITS.name}
                   disabled={!canEdit || creating}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder="e.g. Product.tmdl"
+                  placeholder={t('e.g. Product.tmdl')}
                   className={fieldClass}
                 />
               </label>
 
               <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 block font-medium">
-                  Original Raw TMDL Content *
+                  {t('Original Raw TMDL Content *')}
                 </span>
                 <textarea
                   rows={6}
@@ -907,12 +970,14 @@ function TmdlPage() {
                   maxLength={LIMITS.rawContent}
                   disabled={!canEdit || creating}
                   onChange={(event) => setRawContent(event.target.value)}
-                  placeholder="Paste unannotated Power BI TMDL table/measure/column definition..."
+                  placeholder={t(
+                    'Paste unannotated Power BI TMDL table/measure/column definition...',
+                  )}
                   className={`${fieldClass} font-mono text-xs`}
                 />
               </label>
             </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
             {createError && (
               <p role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {createError}
@@ -926,7 +991,7 @@ function TmdlPage() {
                   disabled={creating}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
-                  {creating ? 'Storing...' : 'Store original TMDL'}
+                  {creating ? t('Storing...') : t('Store original TMDL')}
                 </button>
               </div>
             )}
@@ -937,12 +1002,14 @@ function TmdlPage() {
             {/* Document List */}
             <section className="space-y-2 lg:col-span-4">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Stored TMDL Documents ({documents.length})
+                {t('Stored TMDL Documents ({{count}})', {
+                  count: documents.length,
+                })}
               </h2>
 
               {documents.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                  No TMDL documents stored yet.
+                  {t('No TMDL documents stored yet.')}
                 </div>
               ) : (
                 <ul className="space-y-2">
@@ -969,7 +1036,9 @@ function TmdlPage() {
                             <p className="text-sm font-semibold">{doc.name}</p>
                             {doc.tableName && (
                               <p className="font-mono text-xs text-neutral-500">
-                                table {doc.tableName}
+                                {t('table {{tableName}}', {
+                                  tableName: doc.tableName,
+                                })}
                               </p>
                             )}
                           </button>
@@ -981,7 +1050,7 @@ function TmdlPage() {
                                 : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
                             }`}
                           >
-                            {doc.status}
+                            {t(doc.status)}
                           </span>
                         </div>
 
@@ -992,7 +1061,7 @@ function TmdlPage() {
                               onClick={() => void handleDelete(doc)}
                               className="text-xs text-red-600 hover:underline dark:text-red-400"
                             >
-                              Delete
+                              {t('Delete')}
                             </button>
                           </div>
                         )}
@@ -1007,8 +1076,9 @@ function TmdlPage() {
             <section className="space-y-4 lg:col-span-8">
               {!selectedDoc ? (
                 <div className="rounded-lg border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                  Select a TMDL document to enrich or inspect its raw and
-                  enriched versions.
+                  {t(
+                    'Select a TMDL document to enrich or inspect its raw and enriched versions.',
+                  )}
                 </div>
               ) : (
                 <>
@@ -1016,12 +1086,12 @@ function TmdlPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <h2 className="text-base font-semibold">
-                          Enrich: {selectedDoc.name}
+                          {t('Enrich: {{name}}', { name: selectedDoc.name })}
                         </h2>
                         <p className="text-xs text-neutral-500">
-                          Merges glossary terms, definitions, and synonyms with
-                          AI annotations and persists new terms into the
-                          Glossary.
+                          {t(
+                            'Merges glossary terms, definitions, and synonyms with AI annotations and persists new terms into the Glossary.',
+                          )}
                         </p>
                       </div>
 
@@ -1032,7 +1102,7 @@ function TmdlPage() {
                           onClick={() => void handleEnrich()}
                           className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                         >
-                          {enriching ? 'Enriching...' : 'Enrich TMDL'}
+                          {enriching ? t('Enriching...') : t('Enrich TMDL')}
                         </button>
                       )}
                     </div>
@@ -1040,7 +1110,7 @@ function TmdlPage() {
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="block text-xs">
                         <span className="mb-1 block font-medium">
-                          AI Provider Override
+                          {t('AI Provider Override')}
                         </span>
                         <select
                           value={providerOverride}
@@ -1050,17 +1120,21 @@ function TmdlPage() {
                           }
                           className={fieldClass}
                         >
-                          <option value="">Active Org Default</option>
-                          <option value="CLAUDE">Claude (Anthropic)</option>
-                          <option value="GEMINI">Gemini (Google)</option>
-                          <option value="OPENAI">OpenAI</option>
-                          <option value="DEEPSEEK">DeepSeek</option>
+                          <option value="">{t('Active Org Default')}</option>
+                          <option value="CLAUDE">
+                            {t('Claude (Anthropic)')}
+                          </option>
+                          <option value="GEMINI">
+                            {t('Gemini (Google)')}
+                          </option>
+                          <option value="OPENAI">{t('OpenAI')}</option>
+                          <option value="DEEPSEEK">{t('DeepSeek')}</option>
                         </select>
                       </label>
 
                       <label className="block text-xs">
                         <span className="mb-1 block font-medium">
-                          Enrichment Status Label
+                          {t('Enrichment Status Label')}
                         </span>
                         <input
                           value={enrichmentStatus}
@@ -1082,7 +1156,7 @@ function TmdlPage() {
                             onChange={(event) => setUseAi(event.target.checked)}
                             className="h-4 w-4 rounded border-neutral-300"
                           />
-                          <span>Include AI model annotations</span>
+                          <span>{t('Include AI model annotations')}</span>
                         </label>
 
                         <label className="flex items-center gap-2 text-xs">
@@ -1095,13 +1169,13 @@ function TmdlPage() {
                             }
                             className="h-4 w-4 rounded border-neutral-300"
                           />
-                          <span>Save new AI terms to Glossary</span>
+                          <span>{t('Save new AI terms to Glossary')}</span>
                         </label>
                       </div>
 
                       <label className="block text-xs sm:col-span-2">
                         <span className="mb-1 block font-medium">
-                          Optional Enrichment Instructions
+                          {t('Optional Enrichment Instructions')}
                         </span>
                         <input
                           value={instructions}
@@ -1110,7 +1184,9 @@ function TmdlPage() {
                           onChange={(event) =>
                             setInstructions(event.target.value)
                           }
-                          placeholder="e.g. Mark internal keys as restricted and keep descriptions concise."
+                          placeholder={t(
+                            'e.g. Mark internal keys as restricted and keep descriptions concise.',
+                          )}
                           className={fieldClass}
                         />
                       </label>
@@ -1119,8 +1195,10 @@ function TmdlPage() {
                     {lastSyncedTerms.length > 0 && (
                       <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-200">
                         <p className="font-medium">
-                          Added {lastSyncedTerms.length} new term(s) to the
-                          organization Glossary:
+                          {t(
+                            'Added {{count}} new term(s) to the organization Glossary:',
+                            { count: lastSyncedTerms.length },
+                          )}
                         </p>
                         <ul className="mt-1 list-inside list-disc space-y-0.5">
                           {lastSyncedTerms.map((item) => (
@@ -1158,7 +1236,7 @@ function TmdlPage() {
                               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >
-                          Original Raw TMDL
+                          {t('Original Raw TMDL')}
                         </button>
                         <button
                           type="button"
@@ -1169,7 +1247,7 @@ function TmdlPage() {
                               : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700'
                           }`}
                         >
-                          Enriched TMDL
+                          {t('Enriched TMDL')}
                         </button>
                       </div>
                       {previewContent && (
@@ -1181,7 +1259,7 @@ function TmdlPage() {
                             }
                             className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
                           >
-                            Copy
+                            {t('Copy')}
                           </button>
                           <button
                             type="button"
@@ -1190,7 +1268,7 @@ function TmdlPage() {
                             }
                             className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
                           >
-                            Download .tmdl
+                            {t('Download .tmdl')}
                           </button>
                         </div>
                       )}
@@ -1202,9 +1280,9 @@ function TmdlPage() {
                       </pre>
                     ) : (
                       <p className="py-8 text-center text-sm text-neutral-500">
-                        This TMDL document has not been enriched yet. Click{' '}
-                        <strong>Enrich TMDL</strong> above to generate
-                        annotations from your glossary and AI provider.
+                        {t(
+                          'This TMDL document has not been enriched yet. Click Enrich TMDL above to generate annotations from your glossary and AI provider.',
+                        )}
                       </p>
                     )}
                   </div>
@@ -1215,12 +1293,12 @@ function TmdlPage() {
         </div>
       )}
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>

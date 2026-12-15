@@ -58,12 +58,12 @@ function Overview() {
   const stats = [
     { label: "Semantic models", value: models.data?.total, icon: Boxes },
     {
-      label: "Approved models",
+      label: t("Approved models"),
       value: models.data ? (byStatus["APPROVED"] ?? 0) : undefined,
       icon: CheckCircle2,
     },
-    { label: "Glossary terms", value: glossary.data?.length, icon: BookOpen },
-    { label: "Members", value: members.data?.length, icon: Users },
+    { label: t("Glossary terms"), value: glossary.data?.length, icon: BookOpen },
+    { label: t("Members"), value: members.data?.length, icon: Users },
   ];
 
   const activeLang = i18n.language || "en";

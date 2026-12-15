@@ -1,12 +1,24 @@
+// src/routes/orgs.$orgId.goldenquestions.tsx
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { toast as sonnerToast } from "sonner";
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from "@/components/app/LanguageCookieManager";
+import i18n from "@/i18n";
 import { session, type Role } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/goldenquestions")({
-  component: GoldenQuestionsPage,
+  component: GoldenQuestionsRouteComponent,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -75,6 +87,11 @@ const SAMPLE_CSV_TEMPLATE = `category,question,expected_answer_hint,target_table
 KPIs & Metrics,What is the year-over-year net revenue growth rate?,Compare current fiscal year net revenue against prior fiscal year,FactSales,NetRevenue,"kpi,revenue,yoy",HIGH
 Operations & Trends,Which product categories have the highest return rate?,Rank categories by return ratio over total orders,FactOrders|DimProduct,ReturnRate,"operations,returns,quality",MEDIUM`;
 
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options });
+
 function getBaseUrl(): string {
   return session.getApiUrl().replace(/\/+$/, "");
 }
@@ -89,7 +106,9 @@ function authHeaders(json = true): Record<string, string> {
 }
 
 async function parseApiError(res: Response): Promise<string> {
-  let message = res.statusText || `Request failed (${res.status})`;
+  let message =
+    res.statusText ||
+    tNonHook("Request failed ({{status}})", { status: res.status });
   try {
     const body = (await res.json()) as { message?: string | string[] };
     if (body.message) {
@@ -114,10 +133,26 @@ function splitCommaList(value: string): string[] {
 /* Page Component                                                             */
 /* -------------------------------------------------------------------------- */
 
+function GoldenQuestionsRouteComponent() {
+  const { t } = useTranslation();
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t("Language set to")} ${t(option.label)}`);
+      }}
+    >
+      <GoldenQuestionsPage />
+    </LanguageCookieProvider>
+  );
+}
+
 function GoldenQuestionsPage() {
+  const { t } = useTranslation();
+
   useEffect(() => {
-    document.title = "Golden Questions — Ledger";
-  }, []);
+    document.title = t("Golden Questions — Ledger");
+  }, [t]);
 
   const { orgId } = Route.useParams() as { orgId: string; role?: Role };
   const endpointBase = `${getBaseUrl()}/api/v1/organizations/${encodeURIComponent(orgId)}/golden-questions`;
@@ -163,12 +198,14 @@ function GoldenQuestionsPage() {
       setQuestions(Array.isArray(data) ? data : []);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to load golden questions.",
+        err instanceof Error
+          ? err.message
+          : t("Failed to load golden questions."),
       );
     } finally {
       setLoading(false);
     }
-  }, [endpointBase]);
+  }, [endpointBase, t]);
 
   useEffect(() => {
     void loadQuestions();
@@ -263,7 +300,7 @@ function GoldenQuestionsPage() {
 
     const trimmedQuestion = formState.question.trim();
     if (!trimmedQuestion) {
-      setErrorMessage("Golden question text is required.");
+      setErrorMessage(t("Golden question text is required."));
       return;
     }
 
@@ -302,7 +339,7 @@ function GoldenQuestionsPage() {
         setQuestions((prev) =>
           prev.map((item) => (item.id === saved.id ? saved : item)),
         );
-        setSuccessMessage("Golden question updated.");
+        setSuccessMessage(t("Golden question updated."));
       } else {
         setQuestions((prev) => {
           const next = [...prev, saved];
@@ -310,12 +347,14 @@ function GoldenQuestionsPage() {
           setCurrentPage(nextTotalPages);
           return next;
         });
-        setSuccessMessage("Golden question added.");
+        setSuccessMessage(t("Golden question added."));
       }
       resetForm();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to save golden question.",
+        err instanceof Error
+          ? err.message
+          : t("Failed to save golden question."),
       );
     } finally {
       setSaving(false);
@@ -324,7 +363,7 @@ function GoldenQuestionsPage() {
 
   const handleDelete = async (item: GoldenQuestionRecord) => {
     const confirmed = window.confirm(
-      `Delete golden question "${item.question}"?`,
+      t('Delete golden question "{{question}}"?', { question: item.question }),
     );
     if (!confirmed) return;
 
@@ -343,12 +382,12 @@ function GoldenQuestionsPage() {
       if (editingId === item.id) {
         resetForm();
       }
-      setSuccessMessage("Golden question deleted.");
+      setSuccessMessage(t("Golden question deleted."));
     } catch (err) {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Failed to delete golden question.",
+          : t("Failed to delete golden question."),
       );
     }
   };
@@ -378,13 +417,16 @@ function GoldenQuestionsPage() {
         prev.map((q) => (q.id === updated.id ? updated : q)),
       );
       setSuccessMessage(
-        `Evaluated "${item.question}" using ${updated.lastAiProvider ?? "AI"}.`,
+        t('Evaluated "{{question}}" using {{provider}}.', {
+          question: item.question,
+          provider: updated.lastAiProvider ?? t("AI"),
+        }),
       );
     } catch (err) {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Failed to evaluate golden question.",
+          : t("Failed to evaluate golden question."),
       );
     } finally {
       setEvaluatingId(null);
@@ -427,12 +469,14 @@ function GoldenQuestionsPage() {
       };
       await loadQuestions();
       setSuccessMessage(
-        `Imported ${data.importedCount} golden question(s) from CSV.`,
+        t("Imported {{count}} golden question(s) from CSV.", {
+          count: data.importedCount,
+        }),
       );
       setShowCsvImport(false);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to import CSV.",
+        err instanceof Error ? err.message : t("Failed to import CSV."),
       );
     } finally {
       setImportingCsv(false);
@@ -454,22 +498,23 @@ function GoldenQuestionsPage() {
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Golden Questions &amp; AI Semantic Benchmark
+            {t("Golden Questions & AI Semantic Benchmark")}
           </h1>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-            Manage canonical business questions pre-loaded from your baseline
-            CSV, add or refine semantic hints, and validate answers with AI
-            against your TMDL model and glossary.
+            {t(
+              "Manage canonical business questions pre-loaded from your baseline CSV, add or refine semantic hints, and validate answers with AI against your TMDL model and glossary.",
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
           <button
             type="button"
             onClick={() => setShowCsvImport((prev) => !prev)}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            {showCsvImport ? "Close CSV Importer" : "Import CSV"}
+            {showCsvImport ? t("Close CSV Importer") : t("Import CSV")}
           </button>
           <button
             type="button"
@@ -477,7 +522,7 @@ function GoldenQuestionsPage() {
             disabled={loading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            {loading ? "Refreshing..." : "Refresh"}
+            {loading ? t("Refreshing...") : t("Refresh")}
           </button>
         </div>
       </header>
@@ -508,10 +553,10 @@ function GoldenQuestionsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold">
-                Bulk Import / Upsert Golden Questions via CSV
+                {t("Bulk Import / Upsert Golden Questions via CSV")}
               </h2>
               <p className="text-xs text-neutral-500">
-                Columns:{" "}
+                {t("Columns:")}{" "}
                 <code className="font-mono">
                   category,question,expected_answer_hint,target_tables,target_measures,tags,priority
                 </code>
@@ -519,7 +564,7 @@ function GoldenQuestionsPage() {
             </div>
 
             <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">
-              Upload .csv File
+              {t("Upload .csv File")}
               <input
                 type="file"
                 accept=".csv,text/csv"
@@ -543,14 +588,14 @@ function GoldenQuestionsPage() {
               onClick={() => setShowCsvImport(false)}
               className="rounded-md border border-neutral-300 px-4 py-2 text-xs font-medium dark:border-neutral-700"
             >
-              Cancel
+              {t("Cancel")}
             </button>
             <button
               type="submit"
               disabled={importingCsv}
               className="rounded-md bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {importingCsv ? "Importing..." : "Import CSV Rows"}
+              {importingCsv ? t("Importing...") : t("Import CSV Rows")}
             </button>
           </div>
         </form>
@@ -563,7 +608,7 @@ function GoldenQuestionsPage() {
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold">
-            {editingId ? "Edit Golden Question" : "Add Golden Question"}
+            {editingId ? t("Edit Golden Question") : t("Add Golden Question")}
           </h2>
           {editingId && (
             <button
@@ -571,21 +616,21 @@ function GoldenQuestionsPage() {
               onClick={resetForm}
               className="text-xs text-blue-600 hover:underline dark:text-blue-400"
             >
-              Cancel Edit
+              {t("Cancel Edit")}
             </button>
           )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Category</span>
+            <span className="mb-1 block font-medium">{t("Category")}</span>
             <input
               list="golden-question-categories"
               value={formState.category}
               onChange={(e) =>
                 setFormState((s) => ({ ...s, category: e.target.value }))
               }
-              placeholder="KPIs & Metrics"
+              placeholder={t("KPIs & Metrics")}
               className={inputClass}
             />
             <datalist id="golden-question-categories">
@@ -596,7 +641,7 @@ function GoldenQuestionsPage() {
           </label>
 
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Priority</span>
+            <span className="mb-1 block font-medium">{t("Priority")}</span>
             <select
               value={formState.priority}
               onChange={(e) =>
@@ -609,7 +654,7 @@ function GoldenQuestionsPage() {
             >
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {t(p)}
                 </option>
               ))}
             </select>
@@ -617,7 +662,7 @@ function GoldenQuestionsPage() {
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Semantic Model ID (Optional)
+              {t("Semantic Model ID (Optional)")}
             </span>
             <input
               value={formState.semanticModelId}
@@ -627,27 +672,29 @@ function GoldenQuestionsPage() {
                   semanticModelId: e.target.value,
                 }))
               }
-              placeholder="model-id"
+              placeholder={t("model-id")}
               className={inputClass}
             />
           </label>
         </div>
 
         <label className="block text-xs">
-          <span className="mb-1 block font-medium">Question</span>
+          <span className="mb-1 block font-medium">{t("Question")}</span>
           <input
             value={formState.question}
             onChange={(e) =>
               setFormState((s) => ({ ...s, question: e.target.value }))
             }
-            placeholder="e.g., What is the total Net Revenue for the current fiscal year?"
+            placeholder={t(
+              "e.g., What is the total Net Revenue for the current fiscal year?",
+            )}
             className={inputClass}
           />
         </label>
 
         <label className="block text-xs">
           <span className="mb-1 block font-medium">
-            Expected Answer / Calculation Hint
+            {t("Expected Answer / Calculation Hint")}
           </span>
           <textarea
             value={formState.expectedAnswerHint}
@@ -658,7 +705,9 @@ function GoldenQuestionsPage() {
               }))
             }
             rows={2}
-            placeholder="Describe expected DAX logic, filters, or business rules..."
+            placeholder={t(
+              "Describe expected DAX logic, filters, or business rules...",
+            )}
             className={inputClass}
           />
         </label>
@@ -666,42 +715,42 @@ function GoldenQuestionsPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Target Tables (comma-separated)
+              {t("Target Tables (comma-separated)")}
             </span>
             <input
               value={formState.targetTables}
               onChange={(e) =>
                 setFormState((s) => ({ ...s, targetTables: e.target.value }))
               }
-              placeholder="FactSales, DimCustomer"
+              placeholder={t("FactSales, DimCustomer")}
               className={inputClass}
             />
           </label>
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Target Measures (comma-separated)
+              {t("Target Measures (comma-separated)")}
             </span>
             <input
               value={formState.targetMeasures}
               onChange={(e) =>
                 setFormState((s) => ({ ...s, targetMeasures: e.target.value }))
               }
-              placeholder="NetRevenue, GrossMargin"
+              placeholder={t("NetRevenue, GrossMargin")}
               className={inputClass}
             />
           </label>
 
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
-              Tags (comma-separated)
+              {t("Tags (comma-separated)")}
             </span>
             <input
               value={formState.tags}
               onChange={(e) =>
                 setFormState((s) => ({ ...s, tags: e.target.value }))
               }
-              placeholder="kpi, revenue, fiscal-year"
+              placeholder={t("kpi, revenue, fiscal-year")}
               className={inputClass}
             />
           </label>
@@ -716,7 +765,7 @@ function GoldenQuestionsPage() {
                 setFormState((s) => ({ ...s, isActive: e.target.checked }))
               }
             />
-            <span>Active in AI evaluation suite</span>
+            <span>{t("Active in AI evaluation suite")}</span>
           </label>
 
           <button
@@ -725,10 +774,10 @@ function GoldenQuestionsPage() {
             className="rounded-md bg-primary px-5 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
             {saving
-              ? "Saving..."
+              ? t("Saving...")
               : editingId
-                ? "Update Question"
-                : "Create Question"}
+                ? t("Update Question")
+                : t("Create Question")}
           </button>
         </div>
       </form>
@@ -737,23 +786,25 @@ function GoldenQuestionsPage() {
       <section className="space-y-4">
         <div className="grid grid-cols-1 gap-4 rounded-lg border border-neutral-200 p-4 sm:grid-cols-4 dark:border-neutral-800">
           <label className="block text-xs sm:col-span-2">
-            <span className="mb-1 block font-medium">Search Questions</span>
+            <span className="mb-1 block font-medium">
+              {t("Search Questions")}
+            </span>
             <input
               value={searchFilter}
               onChange={(e) => setSearchFilter(e.target.value)}
-              placeholder="Filter by question, measure, table, or tag..."
+              placeholder={t("Filter by question, measure, table, or tag...")}
               className={inputClass}
             />
           </label>
 
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Category</span>
+            <span className="mb-1 block font-medium">{t("Category")}</span>
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               className={inputClass}
             >
-              <option value="ALL">All Categories</option>
+              <option value="ALL">{t("All Categories")}</option>
               {categories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
@@ -763,22 +814,22 @@ function GoldenQuestionsPage() {
           </label>
 
           <label className="block text-xs">
-            <span className="mb-1 block font-medium">Priority</span>
+            <span className="mb-1 block font-medium">{t("Priority")}</span>
             <select
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
               className={inputClass}
             >
-              <option value="ALL">All Priorities</option>
+              <option value="ALL">{t("All Priorities")}</option>
               {PRIORITIES.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {t(p)}
                 </option>
               ))}
             </select>
           </label>
         </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-neutral-200 px-4 py-3 text-xs dark:border-neutral-800">
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -787,15 +838,16 @@ function GoldenQuestionsPage() {
               onChange={(e) => setUseAiEvaluation(e.target.checked)}
             />
             <span>
-              Use configured LLM provider when evaluating (with semantic
-              heuristic fallback)
+              {t(
+                "Use configured LLM provider when evaluating (with semantic heuristic fallback)",
+              )}
             </span>
           </label>
 
           <input
             value={additionalContext}
             onChange={(e) => setAdditionalContext(e.target.value)}
-            placeholder="Optional extra context for AI evaluation..."
+            placeholder={t("Optional extra context for AI evaluation...")}
             className="w-full rounded-md border border-neutral-300 bg-transparent px-3 py-1.5 text-xs sm:w-80 dark:border-neutral-700"
           />
         </div>
@@ -803,24 +855,24 @@ function GoldenQuestionsPage() {
         {/* Top Page Navigation Bar */}
         {!loading && filteredQuestions.length > 0 && (
           <nav
-            aria-label="Golden questions pagination"
+            aria-label={t("Golden questions pagination")}
             className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-neutral-200 px-4 py-2.5 text-xs dark:border-neutral-800"
           >
             <div className="flex flex-wrap items-center gap-3 text-neutral-600 dark:text-neutral-400">
               <span>
-                Showing{" "}
+                {t("Showing")}{" "}
                 <strong className="text-neutral-900 dark:text-neutral-100">
                   {startItemNumber}–{endItemNumber}
                 </strong>{" "}
-                of{" "}
+                {t("of")}{" "}
                 <strong className="text-neutral-900 dark:text-neutral-100">
                   {filteredQuestions.length}
                 </strong>{" "}
-                question(s)
+                {t("question(s)")}
               </span>
 
               <label className="flex items-center gap-1.5">
-                <span>Per page:</span>
+                <span>{t("Per page:")}</span>
                 <select
                   value={pageSize}
                   onChange={(e) => setPageSize(Number(e.target.value))}
@@ -842,7 +894,7 @@ function GoldenQuestionsPage() {
                 disabled={safePage <= 1}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Previous
+                {t("Previous")}
               </button>
 
               {Array.from({ length: totalPages }, (_, i) => i + 1).map(
@@ -869,7 +921,7 @@ function GoldenQuestionsPage() {
                 disabled={safePage >= totalPages}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Next
+                {t("Next")}
               </button>
             </div>
           </nav>
@@ -877,11 +929,11 @@ function GoldenQuestionsPage() {
 
         {loading ? (
           <p className="text-sm text-neutral-500">
-            Loading golden questions...
+            {t("Loading golden questions...")}
           </p>
         ) : filteredQuestions.length === 0 ? (
           <div className="rounded-lg border border-dashed border-neutral-300 p-8 text-center text-sm text-neutral-500 dark:border-neutral-700">
-            No golden questions match the current filters.
+            {t("No golden questions match the current filters.")}
           </div>
         ) : (
           <div className="space-y-4">
@@ -899,11 +951,11 @@ function GoldenQuestionsPage() {
                           {item.category}
                         </span>
                         <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs font-semibold dark:bg-neutral-800">
-                          {item.priority}
+                          {t(item.priority)}
                         </span>
                         {!item.isActive && (
                           <span className="rounded border border-amber-400 px-2 py-0.5 text-xs text-amber-600 dark:text-amber-400">
-                            Inactive
+                            {t("Inactive")}
                           </span>
                         )}
                       </div>
@@ -919,21 +971,23 @@ function GoldenQuestionsPage() {
                         disabled={isEvaluating}
                         className="rounded-md bg-yellow-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-yellow-500 disabled:opacity-50"
                       >
-                        {isEvaluating ? "Evaluating..." : "Evaluate with AI"}
+                        {isEvaluating
+                          ? t("Evaluating...")
+                          : t("Evaluate with AI")}
                       </button>
                       <button
                         type="button"
                         onClick={() => handleEditClick(item)}
                         className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                       >
-                        Edit
+                        {t("Edit")}
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleDelete(item)}
                         className="rounded-md border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                       >
-                        Delete
+                        {t("Delete")}
                       </button>
                     </div>
                   </div>
@@ -941,7 +995,7 @@ function GoldenQuestionsPage() {
                   {item.expectedAnswerHint && (
                     <p className="text-xs text-neutral-600 dark:text-neutral-400">
                       <strong className="font-medium text-neutral-800 dark:text-neutral-200">
-                        Expected Guidance:
+                        {t("Expected Guidance:")}
                       </strong>{" "}
                       {item.expectedAnswerHint}
                     </p>
@@ -949,16 +1003,16 @@ function GoldenQuestionsPage() {
 
                   <div className="flex flex-wrap items-center gap-4 text-xs text-neutral-500">
                     <span>
-                      <strong>Tables:</strong>{" "}
+                      <strong>{t("Tables:")}</strong>{" "}
                       {item.targetTables.length > 0
                         ? item.targetTables.join(", ")
-                        : "Any"}
+                        : t("Any")}
                     </span>
                     <span>
-                      <strong>Measures:</strong>{" "}
+                      <strong>{t("Measures:")}</strong>{" "}
                       {item.targetMeasures.length > 0
                         ? item.targetMeasures.join(", ")
-                        : "Any"}
+                        : t("Any")}
                     </span>
                     {item.tags.length > 0 && (
                       <div className="flex flex-wrap gap-1">
@@ -978,7 +1032,9 @@ function GoldenQuestionsPage() {
                     <div className="space-y-1.5 rounded-md border border-neutral-200 bg-neutral-50 p-3.5 text-xs dark:border-neutral-800 dark:bg-neutral-900/60">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
                         <span className="font-semibold uppercase tracking-wide">
-                          AI Evaluation ({item.lastAiProvider ?? "AI"})
+                          {t("AI Evaluation ({{provider}})", {
+                            provider: item.lastAiProvider ?? t("AI"),
+                          })}
                         </span>
                         {item.lastAiEvaluatedAt && (
                           <span>
@@ -1000,11 +1056,12 @@ function GoldenQuestionsPage() {
         {/* Bottom Page Navigation Bar */}
         {!loading && totalPages > 1 && (
           <nav
-            aria-label="Golden questions bottom pagination"
+            aria-label={t("Golden questions bottom pagination")}
             className="flex items-center justify-between rounded-lg border border-neutral-200 px-4 py-2.5 text-xs dark:border-neutral-800"
           >
             <span className="text-neutral-500">
-              Page <strong>{safePage}</strong> of <strong>{totalPages}</strong>
+              {t("Page")} <strong>{safePage}</strong> {t("of")}{" "}
+              <strong>{totalPages}</strong>
             </span>
 
             <div className="flex items-center gap-1.5">
@@ -1014,7 +1071,7 @@ function GoldenQuestionsPage() {
                 disabled={safePage <= 1}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Previous
+                {t("Previous")}
               </button>
               <button
                 type="button"
@@ -1022,7 +1079,7 @@ function GoldenQuestionsPage() {
                 disabled={safePage >= totalPages}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 font-medium hover:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Next
+                {t("Next")}
               </button>
             </div>
           </nav>

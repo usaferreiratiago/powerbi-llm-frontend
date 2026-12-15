@@ -1,11 +1,16 @@
+// src/routes/orgs.$orgId.vpn.tsx
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/vpn')({
-  component: OrgVpnPage,
+  component: OrgVpnRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -34,6 +39,11 @@ const DEFAULT_PROVIDERS: Array<{ code: string; label: string }> = [
   { code: 'OPENVPN', label: 'OpenVPN' },
   { code: 'CUSTOM', label: 'Custom Enterprise VPN Gateway' },
 ]
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -174,7 +184,9 @@ async function apiRequest<T>(
   if (!token) {
     throw new ApiError(
       401,
-      'You must be signed in to view or configure organization VPN settings.',
+      tNonHook(
+        'You must be signed in to view or configure organization VPN settings.',
+      ),
     )
   }
   headers.set('Authorization', `Bearer ${token}`)
@@ -191,7 +203,9 @@ async function apiRequest<T>(
   } catch {
     throw new ApiError(
       0,
-      'Unable to reach the backend API. Verify that the server is running and CORS allows this origin.',
+      tNonHook(
+        'Unable to reach the backend API. Verify that the server is running and CORS allows this origin.',
+      ),
     )
   }
 
@@ -205,7 +219,10 @@ async function apiRequest<T>(
       response.status,
       extractErrorMessage(
         body,
-        response.statusText || `Request failed with status ${response.status}.`,
+        response.statusText ||
+          tNonHook('Request failed with status {{status}}.', {
+            status: response.status,
+          }),
       ),
     )
   }
@@ -217,7 +234,22 @@ async function apiRequest<T>(
 /* Route component                                                            */
 /* -------------------------------------------------------------------------- */
 
+function OrgVpnRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <OrgVpnPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function OrgVpnPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [providers, setProviders] =
@@ -301,17 +333,19 @@ function OrgVpnPage() {
           message:
             configRes.reason instanceof Error
               ? configRes.reason.message
-              : 'Unable to load VPN configuration.',
+              : t('Unable to load VPN configuration.'),
         })
       }
     } catch (err) {
       setBanner({
         type: 'error',
         message:
-          err instanceof Error ? err.message : 'Failed to load VPN settings.',
+          err instanceof Error
+            ? err.message
+            : t('Failed to load VPN settings.'),
       })
     }
-  }, [orgId])
+  }, [orgId, t])
 
   useEffect(() => {
     void loadVpnData()
@@ -360,7 +394,7 @@ function OrgVpnPage() {
       setApiToken('')
       setBanner({
         type: 'success',
-        message: 'Organization VPN configuration saved.',
+        message: t('Organization VPN configuration saved.'),
       })
     } catch (err) {
       setBanner({
@@ -368,7 +402,7 @@ function OrgVpnPage() {
         message:
           err instanceof Error
             ? err.message
-            : 'Unable to save organization VPN configuration.',
+            : t('Unable to save organization VPN configuration.'),
       })
     } finally {
       setSaving(false)
@@ -398,14 +432,16 @@ function OrgVpnPage() {
       setBanner({
         type: result.healthy ? 'success' : 'info',
         message: result.healthy
-          ? 'VPN connectivity and policy check passed (HEALTHY).'
-          : `VPN check completed with status: ${result.status}.`,
+          ? t('VPN connectivity and policy check passed (HEALTHY).')
+          : t('VPN check completed with status: {{status}}.', {
+              status: result.status,
+            }),
       })
     } catch (err) {
       setBanner({
         type: 'error',
         message:
-          err instanceof Error ? err.message : 'Unable to run VPN test.',
+          err instanceof Error ? err.message : t('Unable to run VPN test.'),
       })
     } finally {
       setTesting(false)
@@ -435,8 +471,12 @@ function OrgVpnPage() {
       setBanner({
         type: result.allowed ? 'success' : 'info',
         message: result.allowed
-          ? `Session allowed for ${result.clientIp}.`
-          : `Session denied for ${result.clientIp}.`,
+          ? t('Session allowed for {{clientIp}}.', {
+              clientIp: result.clientIp,
+            })
+          : t('Session denied for {{clientIp}}.', {
+              clientIp: result.clientIp,
+            }),
       })
     } catch (err) {
       setBanner({
@@ -444,7 +484,7 @@ function OrgVpnPage() {
         message:
           err instanceof Error
             ? err.message
-            : 'Unable to evaluate VPN session access.',
+            : t('Unable to evaluate VPN session access.'),
       })
     } finally {
       setCheckingSession(false)
@@ -456,18 +496,22 @@ function OrgVpnPage() {
 
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-6">
-      <header className="space-y-1">
-        <p className="font-mono text-xs text-neutral-500">
-          Organization: {orgId}
-        </p>
-        <h1 className="text-2xl font-semibold">
-          Multi-Tenant VPN &amp; Zero Trust Gateway
-        </h1>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          Configure enterprise VPN gateways and Zero Trust posture rules—including
-          FortiClient VPN &amp; Zero Trust Fabric Agent, Cisco AnyConnect,
-          GlobalProtect, Zscaler ZPA, WireGuard, OpenVPN, and custom gateways.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="space-y-1">
+          <p className="font-mono text-xs text-neutral-500">
+            {t('Organization')}: {orgId}
+          </p>
+          <h1 className="text-2xl font-semibold">
+            {t('Multi-Tenant VPN & Zero Trust Gateway')}
+          </h1>
+          <p className="max-w-3xl text-sm text-neutral-600 dark:text-neutral-400">
+            {t(
+              'Configure enterprise VPN gateways and Zero Trust posture rules—including FortiClient VPN & Zero Trust Fabric Agent, Cisco AnyConnect, GlobalProtect, Zscaler ZPA, WireGuard, OpenVPN, and custom gateways.',
+            )}
+          </p>
+        </div>
+
+        <LanguageCookieSwitcher showLabel align="right" />
       </header>
 
       {banner && (
@@ -489,27 +533,31 @@ function OrgVpnPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold">
-              Organization VPN Configuration
+              {t('Organization VPN Configuration')}
             </h2>
             <p className="text-xs text-neutral-500">
-              Source: {config?.source ?? 'environment'} · Status:{' '}
-              {config?.lastTestStatus ?? 'Not tested'} · Client Secret:{' '}
+              {t('Source')}: {t(config?.source ?? 'environment')} ·{' '}
+              {t('Status')}: {config?.lastTestStatus ?? t('Not tested')} ·{' '}
+              {t('Client Secret')}:{' '}
               {config?.clientSecretHint ??
-                (config?.hasClientSecret ? 'Configured' : 'None')} · API
-              Token:{' '}
+                (config?.hasClientSecret ? t('Configured') : t('None'))}{' '}
+              · {t('API Token')}:{' '}
               {config?.apiTokenHint ??
-                (config?.hasApiToken ? 'Configured' : 'None')}
+                (config?.hasApiToken ? t('Configured') : t('None'))}
             </p>
           </div>
           <span className="rounded-full border border-neutral-300 px-3 py-1 font-mono text-xs dark:border-neutral-700">
-            Session: {hasSessionToken ? 'Authenticated' : 'Unauthenticated'}
+            {t('Session')}:{' '}
+            {hasSessionToken ? t('Authenticated') : t('Unauthenticated')}
           </span>
         </div>
 
         <form onSubmit={handleSaveConfig} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">VPN / ZTNA Provider</span>
+              <span className="mb-1 block font-medium">
+                {t('VPN / ZTNA Provider')}
+              </span>
               <select
                 value={provider}
                 onChange={(e) => setProvider(e.target.value)}
@@ -517,25 +565,27 @@ function OrgVpnPage() {
               >
                 {providers.map((item) => (
                   <option key={item.code} value={item.code}>
-                    {item.label} ({item.code})
+                    {t(item.label)} ({item.code})
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Profile Display Name</span>
+              <span className="mb-1 block font-medium">
+                {t('Profile Display Name')}
+              </span>
               <input
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Corporate FortiClient Zero Trust Fabric"
+                placeholder={t('Corporate FortiClient Zero Trust Fabric')}
                 className={fieldClass}
               />
             </label>
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                VPN Gateway Host / IP
+                {t('VPN Gateway Host / IP')}
               </span>
               <input
                 value={gatewayHost}
@@ -546,7 +596,9 @@ function OrgVpnPage() {
             </label>
 
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Gateway Port</span>
+              <span className="mb-1 block font-medium">
+                {t('Gateway Port')}
+              </span>
               <input
                 type="number"
                 min={1}
@@ -559,7 +611,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Zero Trust Telemetry / EMS URL (optional)
+                {t('Zero Trust Telemetry / EMS URL (optional)')}
               </span>
               <input
                 type="url"
@@ -572,7 +624,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                VPN Profile / Tunnel Name
+                {t('VPN Profile / Tunnel Name')}
               </span>
               <input
                 value={profileName}
@@ -584,7 +636,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Realm / User Group (optional)
+                {t('Realm / User Group (optional)')}
               </span>
               <input
                 value={realm}
@@ -596,7 +648,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Authentication Method
+                {t('Authentication Method')}
               </span>
               <input
                 value={authMethod}
@@ -608,7 +660,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Client ID / App Identifier (optional)
+                {t('Client ID / App Identifier (optional)')}
               </span>
               <input
                 value={clientId}
@@ -617,10 +669,10 @@ function OrgVpnPage() {
                 className={`${fieldClass} font-mono`}
               />
             </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Client Secret / PSK (optional)
+                {t('Client Secret / PSK (optional)')}
               </span>
               <input
                 type="password"
@@ -629,8 +681,8 @@ function OrgVpnPage() {
                 autoComplete="off"
                 placeholder={
                   config?.hasClientSecret
-                    ? 'Saved (enter a new value to rotate)'
-                    : 'Enter client secret or pre-shared key'
+                    ? t('Saved (enter a new value to rotate)')
+                    : t('Enter client secret or pre-shared key')
                 }
                 className={`${fieldClass} font-mono`}
               />
@@ -638,7 +690,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Telemetry / Management API Token (optional)
+                {t('Telemetry / Management API Token (optional)')}
               </span>
               <input
                 type="password"
@@ -647,8 +699,8 @@ function OrgVpnPage() {
                 autoComplete="off"
                 placeholder={
                   config?.hasApiToken
-                    ? 'Saved (enter a new value to rotate)'
-                    : 'Enter EMS or gateway API token'
+                    ? t('Saved (enter a new value to rotate)')
+                    : t('Enter EMS or gateway API token')
                 }
                 className={`${fieldClass} font-mono`}
               />
@@ -656,7 +708,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Health Check Path (optional)
+                {t('Health Check Path (optional)')}
               </span>
               <input
                 value={healthCheckPath}
@@ -668,7 +720,9 @@ function OrgVpnPage() {
 
             <label className="block text-sm sm:col-span-2">
               <span className="mb-1 block font-medium">
-                Allowed VPN CIDRs or IPs (one per line or comma-separated)
+                {t(
+                  'Allowed VPN CIDRs or IPs (one per line or comma-separated)',
+                )}
               </span>
               <textarea
                 rows={3}
@@ -689,7 +743,7 @@ function OrgVpnPage() {
                   onChange={(e) => setRequireZtnaPosture(e.target.checked)}
                   className="size-4 rounded border"
                 />
-                Require Zero Trust Fabric Agent / posture tag
+                {t('Require Zero Trust Fabric Agent / posture tag')}
               </label>
 
               <label className="flex items-center gap-2 text-sm">
@@ -699,7 +753,7 @@ function OrgVpnPage() {
                   onChange={(e) => setIsActive(e.target.checked)}
                   className="size-4 rounded border"
                 />
-                VPN integration active
+                {t('VPN integration active')}
               </label>
             </div>
 
@@ -708,7 +762,7 @@ function OrgVpnPage() {
               disabled={saving || !hasSessionToken}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save VPN Configuration'}
+              {saving ? t('Saving...') : t('Save VPN Configuration')}
             </button>
           </div>
         </form>
@@ -717,13 +771,13 @@ function OrgVpnPage() {
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <section className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
           <h2 className="text-base font-semibold">
-            Connection &amp; Posture Test
+            {t('Connection & Posture Test')}
           </h2>
 
           <form onSubmit={handleRunConnectionTest} className="space-y-3">
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Client IP to Validate (optional)
+                {t('Client IP to Validate (optional)')}
               </span>
               <input
                 value={testClientIp}
@@ -735,7 +789,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Zero Trust / Fabric Agent Tag (optional)
+                {t('Zero Trust / Fabric Agent Tag (optional)')}
               </span>
               <input
                 value={testZtnaTag}
@@ -752,7 +806,7 @@ function OrgVpnPage() {
                 onChange={(e) => setProbeReachability(e.target.checked)}
                 className="size-4 rounded border"
               />
-              Perform live TCP reachability probe to gateway port
+              {t('Perform live TCP reachability probe to gateway port')}
             </label>
 
             <button
@@ -760,7 +814,7 @@ function OrgVpnPage() {
               disabled={testing || !hasSessionToken}
               className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              {testing ? 'Testing...' : 'Run VPN Test'}
+              {testing ? t('Testing...') : t('Run VPN Test')}
             </button>
           </form>
 
@@ -772,11 +826,15 @@ function OrgVpnPage() {
         </section>
 
         <section className="space-y-4 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-          <h2 className="text-base font-semibold">Session Access Check</h2>
+          <h2 className="text-base font-semibold">
+            {t('Session Access Check')}
+          </h2>
 
           <form onSubmit={handleSessionCheck} className="space-y-3">
             <label className="block text-sm">
-              <span className="mb-1 block font-medium">Source Client IP</span>
+              <span className="mb-1 block font-medium">
+                {t('Source Client IP')}
+              </span>
               <input
                 required
                 value={sessionClientIp}
@@ -788,7 +846,7 @@ function OrgVpnPage() {
 
             <label className="block text-sm">
               <span className="mb-1 block font-medium">
-                Zero Trust / Fabric Agent Tag (optional)
+                {t('Zero Trust / Fabric Agent Tag (optional)')}
               </span>
               <input
                 value={sessionZtnaTag}
@@ -803,7 +861,7 @@ function OrgVpnPage() {
               disabled={checkingSession || !hasSessionToken}
               className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
             >
-              {checkingSession ? 'Checking...' : 'Check Session Access'}
+              {checkingSession ? t('Checking...') : t('Check Session Access')}
             </button>
           </form>
 

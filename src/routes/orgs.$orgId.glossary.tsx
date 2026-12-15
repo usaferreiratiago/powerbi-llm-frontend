@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.glossary.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
+  type ReactNode,
 } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/glossary')({
-  component: GlossaryPage,
+  component: GlossaryRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -30,6 +37,11 @@ const LIMITS = {
   definition: 4000,
   synonyms: 50,
 } as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -344,7 +356,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -352,7 +366,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -371,7 +385,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -442,7 +459,22 @@ function isApiError(error: unknown): error is ApiError {
 /* Glossary page                                                              */
 /* -------------------------------------------------------------------------- */
 
+function GlossaryRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <GlossaryPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function GlossaryPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams()
 
   const [terms, setTerms] = useState<GlossaryTerm[]>([])
@@ -457,7 +489,7 @@ function GlossaryPage() {
   const [editing, setEditing] = useState<GlossaryTerm | 'new' | null>(null)
   const [deleting, setDeleting] = useState<GlossaryTerm | null>(null)
 
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setToast] = useState<string | null>(null)
 
   const requestId = useRef(0)
 
@@ -540,24 +572,28 @@ function GlossaryPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to access this organization.',
+            t('You do not have permission to access this organization.'),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization or glossary was not found.')
+          setLoadError(t('Organization or glossary was not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading the glossary.')
+        setLoadError(
+          t('An unexpected error occurred while loading the glossary.'),
+        )
       }
     }
 
     setLoading(false)
-  }, [orgId])
+  }, [orgId, t])
 
   useEffect(() => {
     void load()
@@ -572,7 +608,7 @@ function GlossaryPage() {
   /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    if (!toast) {
+    if (!statusToast) {
       return
     }
 
@@ -583,7 +619,7 @@ function GlossaryPage() {
     return () => {
       window.clearTimeout(timeout)
     }
-  }, [toast])
+  }, [statusToast])
 
   /* ------------------------------------------------------------------------ */
   /* Search                                                                   */
@@ -627,24 +663,27 @@ function GlossaryPage() {
     <main className="mx-auto max-w-5xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Business Glossary</h1>
+          <h1 className="text-2xl font-semibold">{t('Business Glossary')}</h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Define your company&apos;s business vocabulary. Terms and synonyms
-            are shared with the AI so that concepts such as &ldquo;net
-            revenue&rdquo; or &ldquo;churn&rdquo; are interpreted according to
-            your business rules.
+            {t(
+              'Define your company\'s business vocabulary. Terms and synonyms are shared with the AI so that concepts such as "net revenue" or "churn" are interpreted according to your business rules.',
+            )}
           </p>
         </div>
 
-        {canEdit && (
-          <button
-            type="button"
-            onClick={() => setEditing('new')}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            + New term
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setEditing('new')}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('+ New term')}
+            </button>
+          )}
+        </div>
       </header>
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -652,22 +691,25 @@ function GlossaryPage() {
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search terms, definitions or synonyms..."
-          aria-label="Search glossary"
+          placeholder={t('Search terms, definitions or synonyms...')}
+          aria-label={t('Search glossary')}
           className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
         />
 
         {!loading && !loadError && (
           <span className="text-sm text-neutral-500">
-            {filtered.length} of {terms.length}{' '}
-            {terms.length === 1 ? 'term' : 'terms'}
+            {t('{{filteredCount}} of {{totalCount}} {{termLabel}}', {
+              filteredCount: filtered.length,
+              totalCount: terms.length,
+              termLabel: terms.length === 1 ? t('term') : t('terms'),
+            })}
           </span>
         )}
       </div>
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading glossary...
+          {t('Loading glossary...')}
         </p>
       )}
 
@@ -683,33 +725,34 @@ function GlossaryPage() {
             onClick={() => void load()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
 
       {!loading && !loadError && terms.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No glossary terms yet</p>
+          <p className="font-medium">{t('No glossary terms yet')}</p>
 
           <p className="mt-1 text-sm text-neutral-500">
-            Add your first term to teach the AI your business vocabulary.
+            {t('Add your first term to teach the AI your business vocabulary.')}
           </p>
 
           {canEdit && (
             <button
               type="button"
               onClick={() => setEditing('new')}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              + New term
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('+ New term')}
             </button>
           )}
         </div>
       )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       {!loading && !loadError && terms.length > 0 && filtered.length === 0 && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          No terms match &ldquo;{search}&rdquo;.
+          {t('No terms match "{{search}}".', { search })}
         </p>
       )}
 
@@ -749,7 +792,7 @@ function GlossaryPage() {
                       onClick={() => setEditing(item)}
                       className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                     >
-                      Edit
+                      {t('Edit')}
                     </button>
                   )}
 
@@ -759,7 +802,7 @@ function GlossaryPage() {
                       onClick={() => setDeleting(item)}
                       className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                     >
-                      Delete
+                      {t('Delete')}
                     </button>
                   )}
                 </div>
@@ -780,8 +823,8 @@ function GlossaryPage() {
 
             setToast(
               created
-                ? `"${saved.term}" added successfully.`
-                : `"${saved.term}" updated successfully.`,
+                ? t('"{{term}}" added successfully.', { term: saved.term })
+                : t('"{{term}}" updated successfully.', { term: saved.term }),
             )
           }}
         />
@@ -797,18 +840,20 @@ function GlossaryPage() {
               previous.filter((item) => item.id !== deleting.id),
             )
 
-            setToast(`"${deleting.term}" deleted successfully.`)
+            setToast(
+              t('"{{term}}" deleted successfully.', { term: deleting.term }),
+            )
             setDeleting(null)
           }}
         />
       )}
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>
@@ -882,6 +927,8 @@ function TermDialog({
   onClose: () => void
   onSaved: (saved: GlossaryTerm, created: boolean) => void
 }) {
+  const { t } = useTranslation()
+
   const [form, setForm] = useState<FormState>(
     term
       ? {
@@ -926,29 +973,37 @@ function TermDialog({
     const definition = form.definition.trim()
 
     if (!name) {
-      setError('Term is required.')
+      setError(t('Term is required.'))
       return
     }
 
     if (!definition) {
-      setError('Definition is required.')
+      setError(t('Definition is required.'))
       return
     }
 
     if (name.length > LIMITS.term) {
-      setError(`Term must be at most ${LIMITS.term} characters.`)
+      setError(
+        t('Term must be at most {{max}} characters.', { max: LIMITS.term }),
+      )
       return
     }
 
     if (definition.length > LIMITS.definition) {
       setError(
-        `Definition must be at most ${LIMITS.definition} characters.`,
+        t('Definition must be at most {{max}} characters.', {
+          max: LIMITS.definition,
+        }),
       )
       return
     }
 
     if (synonyms.length > LIMITS.synonyms) {
-      setError(`A maximum of ${LIMITS.synonyms} synonyms is allowed.`)
+      setError(
+        t('A maximum of {{max}} synonyms is allowed.', {
+          max: LIMITS.synonyms,
+        }),
+      )
       return
     }
 
@@ -983,26 +1038,28 @@ function TermDialog({
       }
 
       onSaved(saved, !term)
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError('You do not have permission to modify this glossary.')
-        } else if (error.status === 409) {
-          setError(`A term named "${name}" already exists.`)
+        } else if (err.status === 403) {
+          setError(t('You do not have permission to modify this glossary.'))
+        } else if (err.status === 409) {
+          setError(t('A term named "{{name}}" already exists.', { name }))
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
         setError(
-          'An unexpected error occurred while saving the glossary term.',
+          t('An unexpected error occurred while saving the glossary term.'),
         )
       }
 
@@ -1012,13 +1069,13 @@ function TermDialog({
 
   return (
     <Modal
-      title={term ? 'Edit term' : 'New term'}
+      title={term ? t('Edit term') : t('New term')}
       onClose={onClose}
       disabled={saving}
     >
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Term</span>
+          <span className="mb-1 block font-medium">{t('Term')}</span>
 
           <input
             ref={firstField}
@@ -1030,14 +1087,14 @@ function TermDialog({
               }))
             }
             maxLength={LIMITS.term}
-            placeholder="e.g. Net Revenue"
+            placeholder={t('e.g. Net Revenue')}
             required
             className={fieldClass}
           />
         </label>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Definition</span>
+          <span className="mb-1 block font-medium">{t('Definition')}</span>
 
           <textarea
             value={form.definition}
@@ -1049,7 +1106,7 @@ function TermDialog({
             }
             maxLength={LIMITS.definition}
             rows={5}
-            placeholder="What does this term mean in your business?"
+            placeholder={t('What does this term mean in your business?')}
             required
             className={fieldClass}
           />
@@ -1060,7 +1117,7 @@ function TermDialog({
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Synonyms</span>
+          <span className="mb-1 block font-medium">{t('Synonyms')}</span>
 
           <input
             value={form.synonyms}
@@ -1070,7 +1127,7 @@ function TermDialog({
                 synonyms: event.target.value,
               }))
             }
-            placeholder="Comma-separated, e.g. sales, turnover"
+            placeholder={t('Comma-separated, e.g. sales, turnover')}
             className={fieldClass}
           />
 
@@ -1082,8 +1139,12 @@ function TermDialog({
                   : 'text-neutral-500'
               }`}
             >
-              {synonyms.length}/{LIMITS.synonyms}{' '}
-              {synonyms.length === 1 ? 'synonym' : 'synonyms'}
+              {t('{{count}}/{{max}} {{synonymLabel}}', {
+                count: synonyms.length,
+                max: LIMITS.synonyms,
+                synonymLabel:
+                  synonyms.length === 1 ? t('synonym') : t('synonyms'),
+              })}
             </span>
           )}
         </label>
@@ -1101,14 +1162,15 @@ function TermDialog({
             disabled={saving}
             className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            Cancel
+            {t('Cancel')}
           </button>
 
           <button
             type="submit"
             disabled={saving}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {saving ? 'Saving...' : term ? 'Save changes' : 'Add term'}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {saving ? t('Saving...') : term ? t('Save changes') : t('Add term')}
           </button>
         </div>
       </form>
@@ -1131,6 +1193,8 @@ function DeleteDialog({
   onClose: () => void
   onDeleted: () => void
 }) {
+  const { t } = useTranslation()
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMounted = useRef(true)
@@ -1164,24 +1228,26 @@ function DeleteDialog({
       }
 
       onDeleted()
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError('Only administrators can delete glossary terms.')
+        } else if (err.status === 403) {
+          setError(t('Only administrators can delete glossary terms.'))
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
         setError(
-          'An unexpected error occurred while deleting the glossary term.',
+          t('An unexpected error occurred while deleting the glossary term.'),
         )
       }
 
@@ -1190,10 +1256,11 @@ function DeleteDialog({
   }
 
   return (
-    <Modal title="Delete term" onClose={onClose} disabled={busy}>
+    <Modal title={t('Delete term')} onClose={onClose} disabled={busy}>
       <p className="text-sm">
-        Delete <strong>{term.term}</strong>? The AI will no longer use this
-        definition. This action cannot be undone.
+        {t('Delete {{term}}? The AI will no longer use this definition. This action cannot be undone.', {
+          term: term.term,
+        })}
       </p>
 
       {error && (
@@ -1209,7 +1276,7 @@ function DeleteDialog({
           disabled={busy}
           className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         >
-          Cancel
+          {t('Cancel')}
         </button>
 
         <button
@@ -1218,7 +1285,7 @@ function DeleteDialog({
           disabled={busy}
           className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
         >
-          {busy ? 'Deleting...' : 'Delete'}
+          {busy ? t('Deleting...') : t('Delete')}
         </button>
       </div>
     </Modal>

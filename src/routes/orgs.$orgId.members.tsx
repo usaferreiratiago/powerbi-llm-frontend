@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.members.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,19 @@ import {
   useMemo,
   useRef,
   useState,
+  type FormEvent,
+  type ReactNode,
 } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/members')({
-  component: MembersPage,
+  component: MembersRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -29,6 +36,11 @@ const LIMITS = {
   email: 320,
   name: 160,
 } as const
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -342,7 +354,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -350,7 +364,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -369,7 +383,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -402,7 +419,8 @@ function normalizeRole(value: unknown): Role | null {
 
 function normalizeMember(raw: Member): Member {
   const email = raw.user?.email ?? raw.email ?? ''
-  const name = raw.user?.name ?? raw.name ?? (email.split('@')[0] || 'Member')
+  const name =
+    raw.user?.name ?? raw.name ?? (email.split('@')[0] || tNonHook('Member'))
   const role = normalizeRole(raw.role) ?? 'VIEWER'
 
   return {
@@ -453,7 +471,22 @@ function isApiError(error: unknown): error is ApiError {
 /* Members page                                                               */
 /* -------------------------------------------------------------------------- */
 
+function MembersRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <MembersPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function MembersPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [members, setMembers] = useState<Member[]>([])
@@ -544,26 +577,30 @@ function MembersPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to view members in this organization.',
+            t(
+              'You do not have permission to view members in this organization.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Organization was not found.')
+          setLoadError(t('Organization was not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading members.')
+        setLoadError(t('An unexpected error occurred while loading members.'))
       }
     } finally {
       if (currentRequest === requestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId])
+  }, [orgId, t])
 
   useEffect(() => {
     void loadMembers()
@@ -635,11 +672,18 @@ function MembersPage() {
       )
 
       upsertLocal(updated)
-      const label = updated.user?.email ?? member.user?.email ?? 'Member'
-      setToast(`Updated role for ${label} to ${updated.role}.`)
+      const label = updated.user?.email ?? member.user?.email ?? t('Member')
+      setToast(
+        t('Updated role for {{label}} to {{role}}.', {
+          label,
+          role: updated.role,
+        }),
+      )
     } catch (error) {
       setToast(
-        isApiError(error) ? error.message : 'Failed to update member role.',
+        isApiError(error)
+          ? error.message
+          : t('Failed to update member role.'),
       )
     } finally {
       setUpdatingRoleId(null)
@@ -650,22 +694,29 @@ function MembersPage() {
     <main className="mx-auto max-w-5xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Organization Members</h1>
+          <h1 className="text-2xl font-semibold">
+            {t('Organization Members')}
+          </h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Manage who has access to this organization and assign roles
-            (OWNER, ADMIN, EDITOR, VIEWER).
+            {t(
+              'Manage who has access to this organization and assign roles (OWNER, ADMIN, EDITOR, VIEWER).',
+            )}
           </p>
         </div>
 
-        {canManage && (
-          <button
-            type="button"
-            onClick={() => setAddingMember(true)}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            + Add member
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setAddingMember(true)}
+              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('+ Add member')}
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Search & role filter */}
@@ -675,8 +726,8 @@ function MembersPage() {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search members by name, email, or role..."
-            aria-label="Search members"
+            placeholder={t('Search members by name, email, or role...')}
+            aria-label={t('Search members')}
             className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           />
 
@@ -685,13 +736,13 @@ function MembersPage() {
             onChange={(event) =>
               setRoleFilter(event.target.value as 'ALL' | Role)
             }
-            aria-label="Filter by role"
+            aria-label={t('Filter by role')}
             className="rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           >
-            <option value="ALL">All roles</option>
+            <option value="ALL">{t('All roles')}</option>
             {ROLES.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {t(r)}
               </option>
             ))}
           </select>
@@ -699,15 +750,18 @@ function MembersPage() {
 
         {!loading && !loadError && (
           <span className="text-sm text-neutral-500">
-            {filtered.length} of {members.length}{' '}
-            {members.length === 1 ? 'member' : 'members'}
+            {t('{{filtered}} of {{total}} {{label}}', {
+              filtered: filtered.length,
+              total: members.length,
+              label: members.length === 1 ? t('member') : t('members'),
+            })}
           </span>
         )}
       </div>
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading members...
+          {t('Loading members...')}
         </p>
       )}
 
@@ -723,26 +777,28 @@ function MembersPage() {
             onClick={() => void loadMembers()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
 
       {!loading && !loadError && members.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No members found</p>
+          <p className="font-medium">{t('No members found')}</p>
 
           <p className="mt-1 text-sm text-neutral-500">
-            Add team members by email address to grant access to this
-            organization.
+            {t(
+              'Add team members by email address to grant access to this organization.',
+            )}
           </p>
 
           {canManage && (
             <button
               type="button"
               onClick={() => setAddingMember(true)}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">              
-              + Add member
+              className="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {t('+ Add member')}
             </button>
           )}
         </div>
@@ -750,7 +806,7 @@ function MembersPage() {
 
       {!loading && !loadError && members.length > 0 && filtered.length === 0 && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          No members match your current filter.
+          {t('No members match your current filter.')}
         </p>
       )}
 
@@ -758,7 +814,7 @@ function MembersPage() {
         <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {filtered.map((member) => {
             const displayName =
-              member.user?.name || member.user?.email || 'Member'
+              member.user?.name || member.user?.email || t('Member')
             const displayEmail = member.user?.email ?? ''
 
             return (
@@ -771,7 +827,7 @@ function MembersPage() {
                     <h2 className="font-medium">{displayName}</h2>
 
                     <span className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
-                      {member.role}
+                      {t(member.role)}
                     </span>
                   </div>
 
@@ -785,7 +841,9 @@ function MembersPage() {
                 {canManage && (
                   <div className="flex shrink-0 items-center gap-2">
                     <select
-                      aria-label={`Role for ${displayEmail || displayName}`}
+                      aria-label={t('Role for {{target}}', {
+                        target: displayEmail || displayName,
+                      })}
                       value={member.role}
                       disabled={updatingRoleId === member.id}
                       onChange={(event) =>
@@ -798,7 +856,7 @@ function MembersPage() {
                     >
                       {ROLES.map((r) => (
                         <option key={r} value={r}>
-                          {r}
+                          {t(r)}
                         </option>
                       ))}
                     </select>
@@ -808,7 +866,7 @@ function MembersPage() {
                       onClick={() => setDeletingMember(member)}
                       className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                     >
-                      Remove
+                      {t('Remove')}
                     </button>
                   </div>
                 )}
@@ -826,7 +884,10 @@ function MembersPage() {
             upsertLocal(created)
             setAddingMember(false)
             setToast(
-              `Added ${created.user?.email ?? 'member'} as ${created.role}.`,
+              t('Added {{email}} as {{role}}.', {
+                email: created.user?.email ?? t('member'),
+                role: created.role,
+              }),
             )
           }}
         />
@@ -842,13 +903,15 @@ function MembersPage() {
               previous.filter((item) => item.id !== deletingMember.id),
             )
             setToast(
-              `Removed ${deletingMember.user?.email ?? 'member'} from organization.`,
+              t('Removed {{email}} from organization.', {
+                email: deletingMember.user?.email ?? t('member'),
+              }),
             )
             setDeletingMember(null)
           }}
         />
       )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       {toast && (
         <div
           role="status"
@@ -926,6 +989,8 @@ function AddMemberDialog({
   onClose: () => void
   onAdded: (created: Member) => void
 }) {
+  const { t } = useTranslation()
+
   const [form, setForm] = useState<AddMemberFormState>(EMPTY_ADD_FORM)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -956,17 +1021,23 @@ function AddMemberDialog({
     const name = form.name.trim()
 
     if (!email) {
-      setError('Email address is required.')
+      setError(t('Email address is required.'))
       return
     }
 
     if (email.length > LIMITS.email) {
-      setError(`Email address must be at most ${LIMITS.email} characters.`)
+      setError(
+        t('Email address must be at most {{max}} characters.', {
+          max: LIMITS.email,
+        }),
+      )
       return
     }
 
     if (name.length > LIMITS.name) {
-      setError(`Name must be at most ${LIMITS.name} characters.`)
+      setError(
+        t('Name must be at most {{max}} characters.', { max: LIMITS.name }),
+      )
       return
     }
 
@@ -985,31 +1056,33 @@ function AddMemberDialog({
           }),
         },
       )
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       if (!isMounted.current) {
         return
       }
 
       onAdded(created)
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError('You do not have permission to add members.')
-        } else if (error.status === 409) {
-          setError('This user is already a member of the organization.')
+        } else if (err.status === 403) {
+          setError(t('You do not have permission to add members.'))
+        } else if (err.status === 409) {
+          setError(t('This user is already a member of the organization.'))
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
-        setError('An unexpected error occurred while adding the member.')
+        setError(t('An unexpected error occurred while adding the member.'))
       }
 
       setSaving(false)
@@ -1017,10 +1090,10 @@ function AddMemberDialog({
   }
 
   return (
-    <Modal title="Add member" onClose={onClose} disabled={saving}>
+    <Modal title={t('Add member')} onClose={onClose} disabled={saving}>
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Email</span>
+          <span className="mb-1 block font-medium">{t('Email')}</span>
           <input
             ref={firstField}
             type="email"
@@ -1029,27 +1102,27 @@ function AddMemberDialog({
               setForm((previous) => ({ ...previous, email: event.target.value }))
             }
             maxLength={LIMITS.email}
-            placeholder="analyst@example.com"
+            placeholder={t('analyst@example.com')}
             required
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Name (optional)</span>
+          <span className="mb-1 block font-medium">{t('Name (optional)')}</span>
           <input
             value={form.name}
             onChange={(event) =>
               setForm((previous) => ({ ...previous, name: event.target.value }))
             }
             maxLength={LIMITS.name}
-            placeholder="Data Analyst"
+            placeholder={t('Data Analyst')}
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Role</span>
+          <span className="mb-1 block font-medium">{t('Role')}</span>
           <select
             value={form.role}
             onChange={(event) =>
@@ -1062,7 +1135,7 @@ function AddMemberDialog({
           >
             {ROLES.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {t(r)}
               </option>
             ))}
           </select>
@@ -1081,14 +1154,15 @@ function AddMemberDialog({
             disabled={saving}
             className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            Cancel
+            {t('Cancel')}
           </button>
 
           <button
             type="submit"
             disabled={saving}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">            
-            {saving ? 'Adding...' : 'Add member'}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {saving ? t('Adding...') : t('Add member')}
           </button>
         </div>
       </form>
@@ -1111,6 +1185,8 @@ function RemoveMemberDialog({
   onClose: () => void
   onRemoved: () => void
 }) {
+  const { t } = useTranslation()
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMounted = useRef(true)
@@ -1142,36 +1218,43 @@ function RemoveMemberDialog({
       }
 
       onRemoved()
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError(error.message || 'You do not have permission to remove this member.')
+        } else if (err.status === 403) {
+          setError(
+            err.message ||
+              t('You do not have permission to remove this member.'),
+          )
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
-        setError('An unexpected error occurred while removing the member.')
+        setError(t('An unexpected error occurred while removing the member.'))
       }
 
       setBusy(false)
     }
   }
 
-  const label = member.user?.email || member.user?.name || 'this member'
+  const label = member.user?.email || member.user?.name || t('this member')
 
   return (
-    <Modal title="Remove member" onClose={onClose} disabled={busy}>
+    <Modal title={t('Remove member')} onClose={onClose} disabled={busy}>
       <p className="text-sm">
-        Remove <strong>{label}</strong> from this organization? They will lose
-        access to its semantic models, measures, and governance resources.
+        {t(
+          'Remove {{label}} from this organization? They will lose access to its semantic models, measures, and governance resources.',
+          { label },
+        )}
       </p>
 
       {error && (
@@ -1187,7 +1270,7 @@ function RemoveMemberDialog({
           disabled={busy}
           className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         >
-          Cancel
+          {t('Cancel')}
         </button>
 
         <button
@@ -1196,7 +1279,7 @@ function RemoveMemberDialog({
           disabled={busy}
           className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
         >
-          {busy ? 'Removing...' : 'Remove'}
+          {busy ? t('Removing...') : t('Remove')}
         </button>
       </div>
     </Modal>

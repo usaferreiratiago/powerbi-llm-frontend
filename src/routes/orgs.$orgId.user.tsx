@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.user.tsx
 import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import {
@@ -6,14 +7,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type FormEvent,
 } from 'react'
-import type { ChangeEvent, FormEvent } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 import { meQuery } from '@/lib/use-org'
 
 export const Route = createFileRoute('/orgs/$orgId/user')({
-  component: UserPage,
+  component: UserRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -59,6 +66,11 @@ const ACCEPTED_AVATAR_MIME_TYPES = new Set([
 
 const AVATAR_URL_OR_DATA_URI_REGEX =
   /^(https?:\/\/.+|data:image\/(png|jpeg|jpg|webp|gif|svg\+xml);base64,[A-Za-z0-9+/=]+)$/i
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -360,7 +372,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -368,7 +382,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
     return undefined as T
@@ -381,7 +395,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
 
@@ -433,7 +450,22 @@ function getInitials(name: string, email?: string): string {
 /* User Page                                                                  */
 /* -------------------------------------------------------------------------- */
 
+function UserRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <UserPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function UserPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
   const queryClient = useQueryClient()
 
@@ -465,7 +497,7 @@ function UserPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [avatarPreviewFailed, setAvatarPreviewFailed] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [statusToast, setToast] = useState<string | null>(null)
 
   const loadRequestId = useRef(0)
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null)
@@ -563,14 +595,16 @@ function UserPage() {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to load user profile and organization users.')
+        setErrorMessage(
+          t('Unable to load user profile and organization users.'),
+        )
       }
     } finally {
       if (reqId === loadRequestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId, selectedUserId])
+  }, [orgId, selectedUserId, t])
 
   useEffect(() => {
     void loadUsersAndProfile()
@@ -580,10 +614,10 @@ function UserPage() {
   }, [loadUsersAndProfile])
 
   useEffect(() => {
-    if (!toast) return
+    if (!statusToast) return
     const timer = window.setTimeout(() => setToast(null), 3200)
     return () => window.clearTimeout(timer)
-  }, [toast])
+  }, [statusToast])
 
   const filteredUsers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -611,12 +645,14 @@ function UserPage() {
   ) => {
     if (!ACCEPTED_AVATAR_MIME_TYPES.has(file.type.toLowerCase())) {
       setErrorMessage(
-        'Unsupported photo format. Please use PNG, JPEG, WebP, GIF, or SVG.',
+        t(
+          'Unsupported photo format. Please use PNG, JPEG, WebP, GIF, or SVG.',
+        ),
       )
       return
     }
     if (file.size > LIMITS.avatarFileBytes) {
-      setErrorMessage('Profile photo must be 2 MB or smaller.')
+      setErrorMessage(t('Profile photo must be 2 MB or smaller.'))
       return
     }
 
@@ -624,14 +660,14 @@ function UserPage() {
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : ''
       if (!result || result.length > LIMITS.avatarUrl) {
-        setErrorMessage('Unable to process the selected photo.')
+        setErrorMessage(t('Unable to process the selected photo.'))
         return
       }
       setErrorMessage(null)
       onSuccess(result)
     }
     reader.onerror = () => {
-      setErrorMessage('Failed to read the selected photo file.')
+      setErrorMessage(t('Failed to read the selected photo file.'))
     }
     reader.readAsDataURL(file)
   }
@@ -645,12 +681,14 @@ function UserPage() {
 
     if (!ACCEPTED_AVATAR_MIME_TYPES.has(file.type.toLowerCase())) {
       setErrorMessage(
-        'Unsupported photo format. Please use PNG, JPEG, WebP, GIF, or SVG.',
+        t(
+          'Unsupported photo format. Please use PNG, JPEG, WebP, GIF, or SVG.',
+        ),
       )
       return
     }
     if (file.size > LIMITS.avatarFileBytes) {
-      setErrorMessage('Profile photo must be 2 MB or smaller.')
+      setErrorMessage(t('Profile photo must be 2 MB or smaller.'))
       return
     }
 
@@ -679,12 +717,12 @@ function UserPage() {
       await syncCurrentUserCache(updated)
       setForm((prev) => ({ ...prev, avatarUrl: updated.avatarUrl ?? '' }))
       setAvatarPreviewFailed(false)
-      setToast('Profile photo uploaded.')
+      setToast(t('Profile photo uploaded.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to upload profile photo.')
+        setErrorMessage(t('Unable to upload profile photo.'))
       }
     } finally {
       setUploadingPhoto(false)
@@ -715,12 +753,12 @@ function UserPage() {
       await syncCurrentUserCache(updated)
       setForm((prev) => ({ ...prev, avatarUrl: '' }))
       setAvatarPreviewFailed(false)
-      setToast('Profile photo removed.')
+      setToast(t('Profile photo removed.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to remove profile photo.')
+        setErrorMessage(t('Unable to remove profile photo.'))
       }
     } finally {
       setUploadingPhoto(false)
@@ -736,16 +774,16 @@ function UserPage() {
     const trimmedAvatar = form.avatarUrl.trim()
 
     if (!trimmedName) {
-      setErrorMessage('Full name is required.')
+      setErrorMessage(t('Full name is required.'))
       return
     }
     if (!trimmedEmail) {
-      setErrorMessage('Email address is required.')
+      setErrorMessage(t('Email address is required.'))
       return
     }
     if (trimmedAvatar && !AVATAR_URL_OR_DATA_URI_REGEX.test(trimmedAvatar)) {
       setErrorMessage(
-        'Photo must be a valid HTTP/HTTPS URL or an uploaded image.',
+        t('Photo must be a valid HTTP/HTTPS URL or an uploaded image.'),
       )
       return
     }
@@ -792,12 +830,12 @@ function UserPage() {
       await syncCurrentUserCache(updated)
       setForm(userToForm(updated, orgId))
       setAvatarPreviewFailed(false)
-      setToast('User profile saved.')
+      setToast(t('User profile saved.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to save user profile.')
+        setErrorMessage(t('Unable to save user profile.'))
       }
     } finally {
       setSaving(false)
@@ -813,12 +851,12 @@ function UserPage() {
     const trimmedAvatar = newAvatarUrl.trim()
 
     if (!trimmedName || !trimmedEmail) {
-      setErrorMessage('Name and email are required to create a user.')
+      setErrorMessage(t('Name and email are required to create a user.'))
       return
     }
     if (trimmedAvatar && !AVATAR_URL_OR_DATA_URI_REGEX.test(trimmedAvatar)) {
       setErrorMessage(
-        'Photo must be a valid HTTP/HTTPS URL or an uploaded image.',
+        t('Photo must be a valid HTTP/HTTPS URL or an uploaded image.'),
       )
       return
     }
@@ -853,12 +891,12 @@ function UserPage() {
       setNewPassword('')
       setNewAvatarUrl('')
       setNewRole('EDITOR')
-      setToast('User created and added to organization.')
+      setToast(t('User created and added to organization.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to create user.')
+        setErrorMessage(t('Unable to create user.'))
       }
     } finally {
       setCreatingUser(false)
@@ -874,7 +912,13 @@ function UserPage() {
       newUserPassword.length > LIMITS.passwordMax
     ) {
       setErrorMessage(
-        `New password must be between ${LIMITS.passwordMin} and ${LIMITS.passwordMax} characters.`,
+        t(
+          'New password must be between {{min}} and {{max}} characters.',
+          {
+            min: LIMITS.passwordMin,
+            max: LIMITS.passwordMax,
+          },
+        ),
       )
       return
     }
@@ -898,12 +942,12 @@ function UserPage() {
 
       setCurrentPassword('')
       setNewUserPassword('')
-      setToast('Password updated.')
+      setToast(t('Password updated.'))
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
       } else {
-        setErrorMessage('Unable to update password.')
+        setErrorMessage(t('Unable to update password.'))
       }
     } finally {
       setChangingPassword(false)
@@ -920,21 +964,24 @@ function UserPage() {
     <main className="mx-auto max-w-7xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Users & Profile</h1>
+          <h1 className="text-2xl font-semibold">{t('Users & Profile')}</h1>
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Manage user profiles, profile photos, passwords, and organization
-            access roles.
+            {t(
+              'Manage user profiles, profile photos, passwords, and organization access roles.',
+            )}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
+
           <button
             type="button"
             onClick={() => void loadUsersAndProfile()}
             disabled={loading}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
-            {loading ? 'Refreshing...' : 'Refresh'}
+            {loading ? t('Refreshing...') : t('Refresh')}
           </button>
 
           {canManageOrgUsers && (
@@ -943,7 +990,7 @@ function UserPage() {
               onClick={() => setShowCreateForm((prev) => !prev)}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {showCreateForm ? 'Close New User' : '+ Add User'}
+              {showCreateForm ? t('Close New User') : t('+ Add User')}
             </button>
           )}
         </div>
@@ -960,25 +1007,29 @@ function UserPage() {
 
       {showCreateForm && canManageOrgUsers && (
         <section className="rounded-lg border border-blue-200 bg-blue-50/40 p-5 dark:border-blue-900/60 dark:bg-blue-950/20">
-          <h2 className="mb-4 text-base font-semibold">Create New User</h2>
+          <h2 className="mb-4 text-base font-semibold">
+            {t('Create New User')}
+          </h2>
           <form
             onSubmit={handleCreateUser}
             className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3"
           >
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">Full Name *</span>
+              <span className="mb-1 block font-medium">
+                {t('Full Name *')}
+              </span>
               <input
                 value={newName}
                 maxLength={LIMITS.name}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Jane Doe"
+                placeholder={t('Jane Doe')}
                 required
                 className={fieldClass}
               />
             </label>
 
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">Email *</span>
+              <span className="mb-1 block font-medium">{t('Email *')}</span>
               <input
                 type="email"
                 value={newEmail}
@@ -991,7 +1042,9 @@ function UserPage() {
             </label>
 
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">Organization Role</span>
+              <span className="mb-1 block font-medium">
+                {t('Organization Role')}
+              </span>
               <select
                 value={newRole}
                 onChange={(e) => setNewRole(e.target.value as Role)}
@@ -999,25 +1052,25 @@ function UserPage() {
               >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {t(r)}
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">Job Title</span>
+              <span className="mb-1 block font-medium">{t('Job Title')}</span>
               <input
                 value={newJobTitle}
                 maxLength={LIMITS.jobTitle}
                 onChange={(e) => setNewJobTitle(e.target.value)}
-                placeholder="Analytics Engineer"
+                placeholder={t('Analytics Engineer')}
                 className={fieldClass}
               />
             </label>
 
             <label className="block text-xs">
-              <span className="mb-1 block font-medium">Phone</span>
+              <span className="mb-1 block font-medium">{t('Phone')}</span>
               <input
                 value={newPhone}
                 maxLength={LIMITS.phone}
@@ -1029,7 +1082,7 @@ function UserPage() {
 
             <label className="block text-xs">
               <span className="mb-1 block font-medium">
-                Initial Password (Optional)
+                {t('Initial Password (Optional)')}
               </span>
               <input
                 type="password"
@@ -1037,7 +1090,7 @@ function UserPage() {
                 minLength={LIMITS.passwordMin}
                 maxLength={LIMITS.passwordMax}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Min. 8 characters"
+                placeholder={t('Min. 8 characters')}
                 className={fieldClass}
               />
             </label>
@@ -1045,7 +1098,7 @@ function UserPage() {
             <div className="space-y-2 sm:col-span-2 lg:col-span-3">
               <label className="block text-xs">
                 <span className="mb-1 block font-medium">
-                  Profile Photo URL (or Upload File)
+                  {t('Profile Photo URL (or Upload File)')}
                 </span>
                 <input
                   value={
@@ -1054,7 +1107,7 @@ function UserPage() {
                   onChange={(e) => setNewAvatarUrl(e.target.value)}
                   placeholder={
                     newAvatarUrl.startsWith('data:image/')
-                      ? 'Uploaded image selected'
+                      ? t('Uploaded image selected')
                       : 'https://example.com/avatar.png'
                   }
                   className={fieldClass}
@@ -1070,7 +1123,9 @@ function UserPage() {
                     const file = e.target.files?.[0]
                     e.target.value = ''
                     if (!file) return
-                    readFileAsDataUri(file, (dataUri) => setNewAvatarUrl(dataUri))
+                    readFileAsDataUri(file, (dataUri) =>
+                      setNewAvatarUrl(dataUri),
+                    )
                   }}
                   className="hidden"
                 />
@@ -1079,7 +1134,7 @@ function UserPage() {
                   onClick={() => newAvatarFileInputRef.current?.click()}
                   className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                 >
-                  Choose photo file
+                  {t('Choose photo file')}
                 </button>
                 {newAvatarUrl && (
                   <button
@@ -1087,26 +1142,26 @@ function UserPage() {
                     onClick={() => setNewAvatarUrl('')}
                     className="rounded-md border border-red-300 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300"
                   >
-                    Clear photo
+                    {t('Clear photo')}
                   </button>
                 )}
               </div>
             </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
             <div className="flex justify-end gap-2 sm:col-span-2 lg:col-span-3">
               <button
                 type="button"
                 onClick={() => setShowCreateForm(false)}
                 className="rounded-md border border-neutral-300 px-4 py-2 text-xs font-medium dark:border-neutral-700"
               >
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 type="submit"
                 disabled={creatingUser}
                 className="rounded-md bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-500 disabled:opacity-50"
               >
-                {creatingUser ? 'Creating...' : 'Create User'}
+                {creatingUser ? t('Creating...') : t('Create User')}
               </button>
             </div>
           </form>
@@ -1115,27 +1170,29 @@ function UserPage() {
 
       {loading ? (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading user directory...
+          {t('Loading user directory...')}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Users List Sidebar */}
           <aside className="space-y-3 rounded-lg border border-neutral-200 p-4 lg:col-span-4 dark:border-neutral-800">
             <h2 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-              Organization Users ({filteredUsers.length})
+              {t('Organization Users ({{count}})', {
+                count: filteredUsers.length,
+              })}
             </h2>
 
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by name, email, or title..."
+              placeholder={t('Search by name, email, or title...')}
               className={fieldClass}
             />
 
             {filteredUsers.length === 0 ? (
               <p className="py-6 text-center text-xs text-neutral-500">
-                No users found.
+                {t('No users found.')}
               </p>
             ) : (
               <ul className="max-h-136 space-y-2 overflow-y-auto pr-1">
@@ -1159,7 +1216,7 @@ function UserPage() {
                           {avatarSrc ? (
                             <img
                               src={avatarSrc}
-                              alt={`${user.name} photo`}
+                              alt={t('{{name}} photo', { name: user.name })}
                               className="h-full w-full object-cover"
                             />
                           ) : (
@@ -1176,7 +1233,7 @@ function UserPage() {
                             </span>
                             {currentUser?.id === user.id && (
                               <span className="rounded bg-neutral-200 px-1.5 py-0.5 text-[10px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                                You
+                                {t('You')}
                               </span>
                             )}
                           </div>
@@ -1186,11 +1243,11 @@ function UserPage() {
                           <div className="mt-1 flex items-center gap-2 text-[11px] text-neutral-500">
                             {roleInOrg && (
                               <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                                {roleInOrg}
+                                {t(roleInOrg)}
                               </span>
                             )}
                             <span>
-                              {user.isActive ? 'Active' : 'Inactive'}
+                              {user.isActive ? t('Active') : t('Inactive')}
                             </span>
                           </div>
                         </div>
@@ -1212,7 +1269,9 @@ function UserPage() {
                     {showAvatarImage ? (
                       <img
                         src={trimmedPreviewUrl}
-                        alt={`${form.name.trim() || selectedUser.name} profile photo`}
+                        alt={t('{{name}} profile photo', {
+                          name: form.name.trim() || selectedUser.name,
+                        })}
                         onError={() => setAvatarPreviewFailed(true)}
                         className="h-full w-full object-cover"
                       />
@@ -1243,7 +1302,9 @@ function UserPage() {
                           ref={avatarFileInputRef}
                           type="file"
                           accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"
-                          onChange={(e) => void handleSelectedAvatarFileChange(e)}
+                          onChange={(e) =>
+                            void handleSelectedAvatarFileChange(e)
+                          }
                           className="hidden"
                         />
 
@@ -1253,7 +1314,9 @@ function UserPage() {
                           onClick={() => avatarFileInputRef.current?.click()}
                           className="rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                         >
-                          {uploadingPhoto ? 'Uploading...' : 'Upload photo'}
+                          {uploadingPhoto
+                            ? t('Uploading...')
+                            : t('Upload photo')}
                         </button>
 
                         {trimmedPreviewUrl && (
@@ -1263,12 +1326,12 @@ function UserPage() {
                             onClick={() => void handleRemoveSelectedAvatar()}
                             className="rounded-md border border-red-300 px-3 py-1.5 text-xs text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                           >
-                            Remove photo
+                            {t('Remove photo')}
                           </button>
                         )}
 
                         <span className="text-xs text-neutral-500">
-                          PNG, JPEG, WebP, GIF, or SVG up to 2 MB.
+                          {t('PNG, JPEG, WebP, GIF, or SVG up to 2 MB.')}
                         </span>
                       </div>
                     )}
@@ -1281,12 +1344,14 @@ function UserPage() {
                   className="space-y-5 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
                 >
                   <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                    Profile Information
+                    {t('Profile Information')}
                   </h3>
 
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <label className="block text-sm">
-                      <span className="mb-1 block font-medium">Full Name *</span>
+                      <span className="mb-1 block font-medium">
+                        {t('Full Name *')}
+                      </span>
                       <input
                         value={form.name}
                         maxLength={LIMITS.name}
@@ -1300,14 +1365,19 @@ function UserPage() {
                     </label>
 
                     <label className="block text-sm">
-                      <span className="mb-1 block font-medium">Email *</span>
+                      <span className="mb-1 block font-medium">
+                        {t('Email *')}
+                      </span>
                       <input
                         type="email"
                         value={form.email}
                         maxLength={LIMITS.email}
                         disabled={!canEditSelectedUser || saving}
                         onChange={(e) =>
-                          setForm((prev) => ({ ...prev, email: e.target.value }))
+                          setForm((prev) => ({
+                            ...prev,
+                            email: e.target.value,
+                          }))
                         }
                         required
                         className={fieldClass}
@@ -1315,7 +1385,9 @@ function UserPage() {
                     </label>
 
                     <label className="block text-sm">
-                      <span className="mb-1 block font-medium">Job Title</span>
+                      <span className="mb-1 block font-medium">
+                        {t('Job Title')}
+                      </span>
                       <input
                         value={form.jobTitle}
                         maxLength={LIMITS.jobTitle}
@@ -1326,19 +1398,24 @@ function UserPage() {
                             jobTitle: e.target.value,
                           }))
                         }
-                        placeholder="Senior Data Engineer"
+                        placeholder={t('Senior Data Engineer')}
                         className={fieldClass}
                       />
                     </label>
 
                     <label className="block text-sm">
-                      <span className="mb-1 block font-medium">Phone</span>
+                      <span className="mb-1 block font-medium">
+                        {t('Phone')}
+                      </span>
                       <input
                         value={form.phone}
                         maxLength={LIMITS.phone}
                         disabled={!canEditSelectedUser || saving}
                         onChange={(e) =>
-                          setForm((prev) => ({ ...prev, phone: e.target.value }))
+                          setForm((prev) => ({
+                            ...prev,
+                            phone: e.target.value,
+                          }))
                         }
                         placeholder="+48 000 000 000"
                         className={fieldClass}
@@ -1347,7 +1424,7 @@ function UserPage() {
 
                     <label className="block text-sm sm:col-span-2">
                       <span className="mb-1 block font-medium">
-                        Photo URL
+                        {t('Photo URL')}
                       </span>
                       <input
                         value={
@@ -1365,7 +1442,7 @@ function UserPage() {
                         }}
                         placeholder={
                           form.avatarUrl.startsWith('data:image/')
-                            ? 'Uploaded image active (paste a URL to replace)'
+                            ? t('Uploaded image active (paste a URL to replace)')
                             : 'https://example.com/photo.jpg'
                         }
                         className={fieldClass}
@@ -1375,7 +1452,7 @@ function UserPage() {
                     {canManageOrgUsers && (
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">
-                          Role in Organization
+                          {t('Role in Organization')}
                         </span>
                         <select
                           value={form.role}
@@ -1390,7 +1467,7 @@ function UserPage() {
                         >
                           {ROLES.map((r) => (
                             <option key={r} value={r}>
-                              {r}
+                              {t(r)}
                             </option>
                           ))}
                         </select>
@@ -1410,7 +1487,7 @@ function UserPage() {
                             }))
                           }
                         />
-                        <span>Account active</span>
+                        <span>{t('Account active')}</span>
                       </label>
                     </div>
                   </div>
@@ -1423,7 +1500,7 @@ function UserPage() {
                         onClick={() => selectUserForEditing(selectedUser)}
                         className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                       >
-                        Reset
+                        {t('Reset')}
                       </button>
 
                       <button
@@ -1431,7 +1508,7 @@ function UserPage() {
                         disabled={saving}
                         className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
-                        {saving ? 'Saving...' : 'Save profile'}
+                        {saving ? t('Saving...') : t('Save profile')}
                       </button>
                     </div>
                   )}
@@ -1444,13 +1521,13 @@ function UserPage() {
                     className="space-y-4 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
                   >
                     <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                      Password
+                      {t('Password')}
                     </h3>
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">
-                          Current Password (Optional for Admin Reset)
+                          {t('Current Password (Optional for Admin Reset)')}
                         </span>
                         <input
                           type="password"
@@ -1464,7 +1541,7 @@ function UserPage() {
 
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">
-                          New Password *
+                          {t('New Password *')}
                         </span>
                         <input
                           type="password"
@@ -1473,7 +1550,7 @@ function UserPage() {
                           maxLength={LIMITS.passwordMax}
                           disabled={changingPassword}
                           onChange={(e) => setNewUserPassword(e.target.value)}
-                          placeholder="Min. 8 characters"
+                          placeholder={t('Min. 8 characters')}
                           required
                           className={fieldClass}
                         />
@@ -1486,7 +1563,9 @@ function UserPage() {
                         disabled={changingPassword || !newUserPassword.trim()}
                         className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
                       >
-                        {changingPassword ? 'Updating...' : 'Update password'}
+                        {changingPassword
+                          ? t('Updating...')
+                          : t('Update password')}
                       </button>
                     </div>
                   </form>
@@ -1494,19 +1573,19 @@ function UserPage() {
               </>
             ) : (
               <div className="rounded-lg border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                Select a user from the list to view or edit their profile.
+                {t('Select a user from the list to view or edit their profile.')}
               </div>
             )}
           </div>
         </div>
       )}
 
-      {toast && (
+      {statusToast && (
         <div
           role="status"
           className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
         >
-          {toast}
+          {statusToast}
         </div>
       )}
     </main>

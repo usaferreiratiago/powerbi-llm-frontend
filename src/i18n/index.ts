@@ -2065,6 +2065,7 @@ const resources = {
   "this member": "este miembro",
   "Remove member": "Eliminar miembro",
   "Remove {{label}} from this organization? They will lose access to its semantic models, measures, and governance resources.": "¿Eliminar a {{label}} de esta organización? Perderá el acceso a sus modelos semánticos, medidas y recursos de gobernanza.",
+  
         
     },
   },

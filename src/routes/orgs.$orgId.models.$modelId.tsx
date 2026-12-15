@@ -1,24 +1,41 @@
+// src/routes/orgs.$orgId.models.$modelId.tsx
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
-import { toast } from "sonner";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { ArrowLeft, Check, Copy, Pencil, Plus, ShieldCheck, ShieldOff } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from "@/components/app/LanguageCookieManager";
+import { ConfirmDelete, EmptyState, ErrorBox, StatusBadge, Synonyms } from "@/components/app/bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { ConfirmDelete, EmptyState, ErrorBox, StatusBadge, Synonyms } from "@/components/app/bits";
+import i18n from "@/i18n";
 import { api, can, qk, splitSynonyms, type Measure, type MeasureInput } from "@/lib/api";
 import { useOrgRole } from "@/lib/use-org";
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 
 export const Route = createFileRoute("/orgs/$orgId/models/$modelId")({
-  component: ModelDetail,
+  component: ModelDetailRouteComponent,
 });
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -49,13 +66,34 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | "ell
   return pages;
 }
 
+function ModelDetailRouteComponent() {
+  const { t } = useTranslation();
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        toast.success(`${t("Language set to")} ${t(option.label)}`);
+      }}
+    >
+      <ModelDetail />
+    </LanguageCookieProvider>
+  );
+}
+
 function ModelDetail() {
+  const { t } = useTranslation();
   const { orgId, modelId } = Route.useParams();
   const role = useOrgRole(orgId);
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const model = useQuery({ queryKey: qk.model(orgId, modelId), queryFn: () => api.model(orgId, modelId) });
-  const measures = useQuery({ queryKey: qk.measures(orgId, modelId), queryFn: () => api.measures(orgId, modelId) });
+  const model = useQuery({
+    queryKey: qk.model(orgId, modelId),
+    queryFn: () => api.model(orgId, modelId),
+  });
+  const measures = useQuery({
+    queryKey: qk.measures(orgId, modelId),
+    queryFn: () => api.measures(orgId, modelId),
+  });
   const [editing, setEditing] = useState<Measure | "new" | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
@@ -71,7 +109,7 @@ function ModelDetail() {
     onSuccess: () => {
       refresh();
       qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
-      toast.success("Model approved");
+      toast.success(t("Model approved"));
     },
     onError: onErr,
   });
@@ -80,15 +118,16 @@ function ModelDetail() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
       navigate({ to: "/orgs/$orgId/models", params: { orgId } });
-      toast.success("Model deleted");
+      toast.success(t("Model deleted"));
     },
     onError: onErr,
   });
   const approval = useMutation({
-    mutationFn: ({ id, on }: { id: string; on: boolean }) => api.setMeasureApproval(orgId, modelId, id, on),
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      api.setMeasureApproval(orgId, modelId, id, on),
     onSuccess: (_d, v) => {
       refresh();
-      toast.success(v.on ? "Measure approved" : "Approval revoked");
+      toast.success(v.on ? t("Measure approved") : t("Approval revoked"));
     },
     onError: onErr,
   });
@@ -96,7 +135,7 @@ function ModelDetail() {
     mutationFn: (id: string) => api.deleteMeasure(orgId, modelId, id),
     onSuccess: () => {
       refresh();
-      toast.success("Measure deleted");
+      toast.success(t("Measure deleted"));
     },
     onError: onErr,
   });
@@ -156,21 +195,36 @@ function ModelDetail() {
 
   if (model.error) return <ErrorBox error={model.error} />;
 
+  const activeLang = i18n.language || "en";
+
   return (
-    <>
-      <Link to="/orgs/$orgId/models" params={{ orgId }} className="mb-6 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="size-4" />Models
-      </Link>
+    <div data-lang={activeLang}>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to="/orgs/$orgId/models"
+          params={{ orgId }}
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" />
+          {t("Models")}
+        </Link>
+        <LanguageCookieSwitcher showLabel align="right" />
+      </div>
+
       <div className="mb-8 grid gap-4 sm:flex sm:items-start sm:justify-between">
         <div className="min-w-0">
           {model.data ? (
             <>
               <div className="mb-2 flex items-center gap-2">
                 <StatusBadge status={model.data.status} />
-                <span className="font-mono text-xs text-muted-foreground">v{model.data.version}</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  v{model.data.version}
+                </span>
               </div>
               <h1 className="text-3xl font-semibold">{model.data.name}</h1>
-              <p className="mt-1 text-muted-foreground">{model.data.description || "No description"}</p>
+              <p className="mt-1 text-muted-foreground">
+                {model.data.description || t("No description")}
+              </p>
             </>
           ) : (
             <Skeleton className="h-20 w-80" />
@@ -179,14 +233,23 @@ function ModelDetail() {
         {can(role, "ADMIN") && (
           <div className="flex shrink-0 gap-2">
             {model.data?.status !== "APPROVED" && (
-              <Button variant="outline" onClick={() => approveModel.mutate()} disabled={approveModel.isPending}>
-                <ShieldCheck />Approve model
+              <Button
+                variant="outline"
+                onClick={() => approveModel.mutate()}
+                disabled={approveModel.isPending}
+              >
+                <ShieldCheck />
+                {t("Approve model")}
               </Button>
             )}
             <ConfirmDelete
-              what="this model and all its measures"
+              what={t("this model and all its measures")}
               onConfirm={() => deleteModel.mutate()}
-              trigger={<Button variant="ghost" className="text-destructive">Delete</Button>}
+              trigger={
+                <Button variant="ghost" className="text-destructive">
+                  {t("Delete")}
+                </Button>
+              }
             />
           </div>
         )}
@@ -195,19 +258,25 @@ function ModelDetail() {
       <Tabs defaultValue="measures">
         <TabsList>
           <TabsTrigger value="measures">
-            Measures <span className="ml-1.5 font-mono text-xs text-muted-foreground">{approved}/{list.length}</span>
+            {t("Measures")}{" "}
+            <span className="ml-1.5 font-mono text-xs text-muted-foreground">
+              {approved}/{list.length}
+            </span>
           </TabsTrigger>
-          <TabsTrigger value="llm">LLM context</TabsTrigger>
+          <TabsTrigger value="llm">{t("LLM context")}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="measures" className="mt-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground">
-              Editing a measure revokes its approval. Only approved measures reach the LLM.
+              {t(
+                "Editing a measure revokes its approval. Only approved measures reach the LLM.",
+              )}
             </p>
             {can(role, "EDITOR") && (
               <Button onClick={() => setEditing("new")}>
-                <Plus />Add measure
+                <Plus />
+                {t("Add measure")}
               </Button>
             )}
           </div>
@@ -215,13 +284,17 @@ function ModelDetail() {
           {list.length > 0 && (
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card/50 px-3.5 py-2.5 text-xs text-muted-foreground">
               <span>
-                Showing <strong>{rangeStart}–{rangeEnd}</strong> of <strong>{list.length}</strong>{" "}
-                {list.length === 1 ? "measure" : "measures"}
+                {t("Showing")}{" "}
+                <strong>
+                  {rangeStart}–{rangeEnd}
+                </strong>{" "}
+                {t("of")} <strong>{list.length}</strong>{" "}
+                {list.length === 1 ? t("measure") : t("measures")}
               </span>
 
               <div className="flex flex-wrap items-center gap-2">
                 <label htmlFor="model-measures-per-page" className="font-medium">
-                  Per page:
+                  {t("Per page:")}
                 </label>
                 <Input
                   id="model-measures-per-page"
@@ -230,13 +303,13 @@ function ModelDetail() {
                   min={MIN_PAGE_SIZE}
                   max={MAX_PAGE_SIZE}
                   step={1}
-                  aria-label="Measures per page"
+                  aria-label={t("Measures per page")}
                   value={pageSizeInput}
                   onChange={handlePageSizeChange}
                   onBlur={handlePageSizeBlur}
                   className="h-8 w-20 font-mono text-xs"
                 />
-                <div className="flex items-center gap-1" aria-label="Quick page sizes">
+                <div className="flex items-center gap-1" aria-label={t("Quick page sizes")}>
                   {PAGE_SIZE_PRESETS.map((preset) => (
                     <Button
                       key={preset}
@@ -257,7 +330,12 @@ function ModelDetail() {
           {measures.error && <ErrorBox error={measures.error} />}
           {measures.isLoading && <Skeleton className="h-40" />}
           {measures.data && list.length === 0 && (
-            <EmptyState title="No measures" text="Add DAX or SQL measures with a business definition and synonyms." />
+            <EmptyState
+              title={t("No measures")}
+              text={t(
+                "Add DAX or SQL measures with a business definition and synonyms.",
+              )}
+            />
           )}
 
           <div className="space-y-3">
@@ -269,27 +347,54 @@ function ModelDetail() {
                       <h3 className="truncate text-lg font-semibold">{m.name}</h3>
                       {m.approved ? (
                         <Badge className="border-0 bg-success text-success-foreground">
-                          <Check className="size-3" />Approved
+                          <Check className="size-3" />
+                          {t("Approved")}
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-muted-foreground">Pending review</Badge>
+                        <Badge variant="outline" className="text-muted-foreground">
+                          {t("Pending review")}
+                        </Badge>
                       )}
                     </div>
-                    {m.description && <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>}
+                    {m.description && (
+                      <p className="mt-1 text-sm text-muted-foreground">{m.description}</p>
+                    )}
                   </div>
                   <div className="flex shrink-0 gap-1">
                     {can(role, "ADMIN") && (
-                      <Button variant="ghost" size="sm" onClick={() => approval.mutate({ id: m.id, on: !m.approved })}>
-                        {m.approved ? <><ShieldOff />Revoke</> : <><ShieldCheck />Approve</>}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => approval.mutate({ id: m.id, on: !m.approved })}
+                      >
+                        {m.approved ? (
+                          <>
+                            <ShieldOff />
+                            {t("Revoke")}
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck />
+                            {t("Approve")}
+                          </>
+                        )}
                       </Button>
                     )}
                     {can(role, "EDITOR") && (
-                      <Button variant="ghost" size="icon" aria-label="Edit measure" onClick={() => setEditing(m)}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={t("Edit measure")}
+                        onClick={() => setEditing(m)}
+                      >
                         <Pencil />
                       </Button>
                     )}
                     {can(role, "ADMIN") && (
-                      <ConfirmDelete what={`"${m.name}"`} onConfirm={() => delMeasure.mutate(m.id)} />
+                      <ConfirmDelete
+                        what={`"${m.name}"`}
+                        onConfirm={() => delMeasure.mutate(m.id)}
+                      />
                     )}
                   </div>
                 </div>
@@ -298,12 +403,22 @@ function ModelDetail() {
                 </pre>
                 <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
                   <div>
-                    <dt className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">Business definition</dt>
-                    <dd>{m.businessDefinition || <span className="text-muted-foreground">—</span>}</dd>
+                    <dt className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+                      {t("Business definition")}
+                    </dt>
+                    <dd>
+                      {m.businessDefinition || (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </dd>
                   </div>
                   <div>
-                    <dt className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">Synonyms</dt>
-                    <dd><Synonyms list={m.synonyms} /></dd>
+                    <dt className="mb-1 text-xs uppercase tracking-wider text-muted-foreground">
+                      {t("Synonyms")}
+                    </dt>
+                    <dd>
+                      <Synonyms list={m.synonyms} />
+                    </dd>
                   </div>
                 </dl>
               </article>
@@ -312,11 +427,12 @@ function ModelDetail() {
 
           {list.length > 0 && (
             <nav
-              aria-label="Measures pagination"
+              aria-label={t("Measures pagination")}
               className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"
             >
               <span>
-                Page <strong>{currentPage}</strong> of <strong>{totalPages}</strong> ({effectivePageSize} per page)
+                {t("Page")} <strong>{currentPage}</strong> {t("of")}{" "}
+                <strong>{totalPages}</strong> ({effectivePageSize} {t("per page")})
               </span>
 
               <div className="flex flex-wrap items-center gap-1">
@@ -326,9 +442,9 @@ function ModelDetail() {
                   variant="outline"
                   onClick={() => setPage(1)}
                   disabled={currentPage <= 1}
-                  aria-label="First page"
+                  aria-label={t("First page")}
                 >
-                  First
+                  {t("First")}
                 </Button>
                 <Button
                   type="button"
@@ -336,13 +452,16 @@ function ModelDetail() {
                   variant="outline"
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={currentPage <= 1}
-                  aria-label="Previous page"
+                  aria-label={t("Previous page")}
                 >
-                  Previous
+                  {t("Previous")}
                 </Button>
                 {getPageNumbers(currentPage, totalPages).map((entry, idx) =>
                   entry === "ellipsis" ? (
-                    <span key={`ellipsis-${idx}`} className="px-2 py-1 text-muted-foreground">
+                    <span
+                      key={`ellipsis-${idx}`}
+                      className="px-2 py-1 text-muted-foreground"
+                    >
                       …
                     </span>
                   ) : (
@@ -364,9 +483,9 @@ function ModelDetail() {
                   variant="outline"
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={currentPage >= totalPages}
-                  aria-label="Next page"
+                  aria-label={t("Next page")}
                 >
-                  Next
+                  {t("Next")}
                 </Button>
                 <Button
                   type="button"
@@ -374,9 +493,9 @@ function ModelDetail() {
                   variant="outline"
                   onClick={() => setPage(totalPages)}
                   disabled={currentPage >= totalPages}
-                  aria-label="Last page"
+                  aria-label={t("Last page")}
                 >
-                  Last
+                  {t("Last")}
                 </Button>
               </div>
             </nav>
@@ -396,12 +515,16 @@ function ModelDetail() {
           onClose={() => setEditing(null)}
         />
       )}
-    </>
+    </div>
   );
 }
 
 function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string }) {
-  const q = useQuery({ queryKey: qk.llm(orgId, modelId), queryFn: () => api.llmContext(orgId, modelId) });
+  const { t } = useTranslation();
+  const q = useQuery({
+    queryKey: qk.llm(orgId, modelId),
+    queryFn: () => api.llmContext(orgId, modelId),
+  });
   const [copied, setCopied] = useState(false);
   if (q.error) return <ErrorBox error={q.error} />;
   if (!q.data) return <Skeleton className="h-64" />;
@@ -415,10 +538,13 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
     <div>
       <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <p className="text-sm text-muted-foreground">
-          {q.data.measures.length} approved measures and {q.data.glossary.length} glossary terms — the exact payload served to your LLM.
+          {q.data.measures.length} {t("approved measures and")}{" "}
+          {q.data.glossary.length}{" "}
+          {t("glossary terms — the exact payload served to your LLM.")}
         </p>
         <Button variant="outline" onClick={copy}>
-          {copied ? <Check /> : <Copy />}{copied ? "Copied" : "Copy JSON"}
+          {copied ? <Check /> : <Copy />}
+          {copied ? t("Copied") : t("Copy JSON")}
         </Button>
       </div>
       <pre className="max-h-150 overflow-auto rounded-lg bg-sidebar p-5 font-mono text-xs leading-relaxed text-sidebar-accent-foreground">
@@ -427,7 +553,7 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
     </div>
   );
 }
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
 function MeasureDialog({
   orgId,
   modelId,
@@ -439,19 +565,22 @@ function MeasureDialog({
   measure: Measure | null;
   onClose: () => void;
 }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const save = useMutation({
     mutationFn: (b: MeasureInput) =>
-      measure ? api.updateMeasure(orgId, modelId, measure.id, b) : api.createMeasure(orgId, modelId, b),
+      measure
+        ? api.updateMeasure(orgId, modelId, measure.id, b)
+        : api.createMeasure(orgId, modelId, b),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.model(orgId, modelId) });
       qc.invalidateQueries({ queryKey: qk.measures(orgId, modelId) });
       toast.success(
         measure
           ? measure.approved
-            ? "Saved — approval revoked, needs re-review"
-            : "Measure saved"
-          : "Measure added",
+            ? t("Saved — approval revoked, needs re-review")
+            : t("Measure saved")
+          : t("Measure added"),
       );
       onClose();
     },
@@ -473,15 +602,21 @@ function MeasureDialog({
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{measure ? "Edit measure" : "Add measure"}</DialogTitle>
+          <DialogTitle>{measure ? t("Edit measure") : t("Add measure")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-1.5">
-            <Label htmlFor="ms-name">Name</Label>
-            <Input id="ms-name" name="name" required maxLength={200} defaultValue={measure?.name} />
+            <Label htmlFor="ms-name">{t("Name")}</Label>
+            <Input
+              id="ms-name"
+              name="name"
+              required
+              maxLength={200}
+              defaultValue={measure?.name}
+            />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ms-expr">Expression (DAX / SQL)</Label>
+            <Label htmlFor="ms-expr">{t("Expression (DAX / SQL)")}</Label>
             <Textarea
               id="ms-expr"
               name="expression"
@@ -489,31 +624,48 @@ function MeasureDialog({
               rows={5}
               className="font-mono text-xs"
               defaultValue={measure?.expression}
-              placeholder="SUM ( Sales[Amount] )"
+              placeholder={t("SUM ( Sales[Amount] )")}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ms-desc">Description</Label>
-            <Input id="ms-desc" name="description" maxLength={2000} defaultValue={measure?.description ?? ""} />
+            <Label htmlFor="ms-desc">{t("Description")}</Label>
+            <Input
+              id="ms-desc"
+              name="description"
+              maxLength={2000}
+              defaultValue={measure?.description ?? ""}
+            />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ms-bd">Business definition</Label>
-            <Textarea id="ms-bd" name="businessDefinition" maxLength={2000} defaultValue={measure?.businessDefinition ?? ""} />
+            <Label htmlFor="ms-bd">{t("Business definition")}</Label>
+            <Textarea
+              id="ms-bd"
+              name="businessDefinition"
+              maxLength={2000}
+              defaultValue={measure?.businessDefinition ?? ""}
+            />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="ms-syn">Synonyms</Label>
-            <Input id="ms-syn" name="synonyms" defaultValue={measure?.synonyms.join(", ")} placeholder="revenue, sales, turnover" />
-            <p className="text-xs text-muted-foreground">Comma-separated</p>
+            <Label htmlFor="ms-syn">{t("Synonyms")}</Label>
+            <Input
+              id="ms-syn"
+              name="synonyms"
+              defaultValue={measure?.synonyms.join(", ")}
+              placeholder={t("revenue, sales, turnover")}
+            />
+            <p className="text-xs text-muted-foreground">{t("Comma-separated")}</p>
           </div>
           {measure?.approved && (
-            <p className="rounded-md bg-accent p-3 text-sm">Saving changes will revoke this measure's approval.</p>
+            <p className="rounded-md bg-accent p-3 text-sm">
+              {t("Saving changes will revoke this measure's approval.")}
+            </p>
           )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
-              Cancel
+              {t("Cancel")}
             </Button>
             <Button type="submit" disabled={save.isPending}>
-              Save
+              {t("Save")}
             </Button>
           </DialogFooter>
         </form>

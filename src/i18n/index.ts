@@ -1056,8 +1056,9 @@ const resources = {
 "Comma-separated":"Comma-separated",
 "Business definition":"Business definition",
 " approved measures and  glossary terms — the exact payload served to your LLM.":" approved measures and  glossary terms — the exact payload served to your LLM.",
-"Draft":"DRAFT",
+"Draft":"Draft",
 "Archived":"Archived",
+"Approve models":"Approve models",
 
     },
   },
@@ -2110,7 +2111,8 @@ const resources = {
   "Business definition": "Definición de negocio",
   " approved measures and  glossary terms — the exact payload served to your LLM.": " medidas aprobadas y términos del glosario: el contenido exacto que se proporciona a tu LLM.",
   "Draft": "Borrador",
-  "Archived": "Archivado",  
+  "Archived": "Archivado",
+  "Approve models": "Aprobar modelos",  
         
     },
   },
@@ -3163,6 +3165,7 @@ const resources = {
   " approved measures and  glossary terms — the exact payload served to your LLM.": " medidas aprovadas e termos do glossário — o conteúdo exato disponibilizado ao seu LLM.",
   "Draft": "Rascunho",
   "Archived": "Arquivado",
+  "Approve models": "Aprovar modelos",
     },
   },
   it: {
@@ -4215,6 +4218,7 @@ const resources = {
   " approved measures and  glossary terms — the exact payload served to your LLM.": " misure approvate e  termini del glossario — il contenuto esatto fornito al tuo LLM.",
   "Draft": "Bozza",
   "Archived": "Archiviato",
+  "Approve models": "Approva i modelli",
     },
   },
   fr: {
@@ -5267,6 +5271,7 @@ const resources = {
   " approved measures and  glossary terms — the exact payload served to your LLM.": " mesures approuvées et  termes du glossaire — le contenu exact transmis à votre LLM.",
   "Draft": "BROUILLON",
   "Archived": "Archivé",
+  "Approve models": "Approuver les modèles",
     },
   },
   de: {
@@ -6320,6 +6325,8 @@ const resources = {
   " approved measures and  glossary terms — the exact payload served to your LLM.": " genehmigte Measures und  Glossarbegriffe — genau dieser Inhalt wird Ihrem LLM bereitgestellt.",
   "Draft": "ENTWURF",
   "Archived": "ARCHIVIERT",
+  "Approve models": "Modelle genehmigen",
+  
     },
   },
 } as const;

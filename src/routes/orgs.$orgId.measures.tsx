@@ -1,3 +1,4 @@
+// src/routes/orgs.$orgId.measures.tsx
 import { createFileRoute } from '@tanstack/react-router'
 import {
   useCallback,
@@ -5,13 +6,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
 } from 'react'
-import type { ChangeEvent, FormEvent, ReactNode } from 'react'
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/measures')({
-  component: MeasuresPage,
+  component: MeasuresRouteComponent,
 })
 
 /* -------------------------------------------------------------------------- */
@@ -37,6 +45,11 @@ const LIMITS = {
 
 const PAGE_SIZE_PRESETS = [10, 20, 50, 100] as const
 const DEFAULT_PAGE_SIZE = 20
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
 /* API types                                                                  */
@@ -382,7 +395,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      'Unable to connect to the server. Check your network connection and API URL.',
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
     )
   }
 
@@ -390,7 +405,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     if (!response.ok) {
       throw new ApiError(
         response.status,
-        response.statusText || 'Request failed.',
+        response.statusText || tNonHook('Request failed.'),
       )
     }
 
@@ -409,7 +424,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const fallback =
-      response.statusText || `Request failed with status ${response.status}.`
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
 
     throw new ApiError(response.status, getErrorMessage(body, fallback), body)
   }
@@ -539,7 +557,22 @@ function getPageNumbers(
 /* Measures page                                                              */
 /* -------------------------------------------------------------------------- */
 
+function MeasuresRouteComponent() {
+  const { t } = useTranslation()
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <MeasuresPage />
+    </LanguageCookieProvider>
+  )
+}
+
 function MeasuresPage() {
+  const { t } = useTranslation()
   const { orgId } = Route.useParams() as { orgId: string }
 
   const [models, setModels] = useState<SemanticModelSummary[]>([])
@@ -704,26 +737,30 @@ function MeasuresPage() {
       if (isApiError(error)) {
         if (error.status === 401) {
           setLoadError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (error.status === 403) {
           setLoadError(
-            'You do not have permission to view measures for this semantic model.',
+            t(
+              'You do not have permission to view measures for this semantic model.',
+            ),
           )
         } else if (error.status === 404) {
-          setLoadError('Semantic model or measures were not found.')
+          setLoadError(t('Semantic model or measures were not found.'))
         } else {
           setLoadError(error.message)
         }
       } else {
-        setLoadError('An unexpected error occurred while loading measures.')
+        setLoadError(t('An unexpected error occurred while loading measures.'))
       }
     } finally {
       if (currentRequest === requestId.current) {
         setLoading(false)
       }
     }
-  }, [orgId, selectedModelId])
+  }, [orgId, selectedModelId, t])
 
   useEffect(() => {
     void loadMeasures()
@@ -866,14 +903,14 @@ function MeasuresPage() {
       upsertLocal(updated)
       setToast(
         updated.approved
-          ? `"${updated.name}" approved.`
-          : `"${updated.name}" approval revoked.`,
+          ? t('"{{name}}" approved.', { name: updated.name })
+          : t('"{{name}}" approval revoked.', { name: updated.name }),
       )
     } catch (error) {
       setToast(
         isApiError(error)
           ? error.message
-          : 'Failed to update measure approval status.',
+          : t('Failed to update measure approval status.'),
       )
     } finally {
       setTogglingApprovalId(null)
@@ -887,46 +924,47 @@ function MeasuresPage() {
     <main className="mx-auto max-w-5xl p-6">
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold">Semantic Measures</h1>
+          <h1 className="text-2xl font-semibold">{t('Semantic Measures')}</h1>
 
           <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-            Manage DAX or semantic expressions, business definitions, and
-            synonyms for your semantic models. Import measures directly from a{' '}
-            <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-xs dark:bg-neutral-800">
-              _measure.tmdl
-            </code>{' '}
-            file or create them individually.
+            {t(
+              'Manage DAX or semantic expressions, business definitions, and synonyms for your semantic models. Import measures directly from a {{file}} file or create them individually.',
+              { file: '_measure.tmdl' },
+            )}
           </p>
         </div>
 
-        {canEdit && selectedModelId.trim() && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setImportingTmdl(true)}
-              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
-            >
-              Import TMDL
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
+          {canEdit && selectedModelId.trim() && (
+            <>
+              <button
+                type="button"
+                onClick={() => setImportingTmdl(true)}
+                className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('Import TMDL')}
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setEditing('new')}
-              className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              + New measure
-            </button>
-          </div>
-        )}
+              <button
+                type="button"
+                onClick={() => setEditing('new')}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('+ New measure')}
+              </button>
+            </>
+          )}
+        </div>
       </header>
 
       {/* Semantic model selector */}
       <section
-        aria-label="Semantic model selection"
+        aria-label={t('Semantic model selection')}
         className="mb-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
       >
         <label className="block max-w-md text-sm">
-          <span className="mb-1 block font-medium">Semantic Model</span>
+          <span className="mb-1 block font-medium">{t('Semantic Model')}</span>
 
           {models.length > 0 ? (
             <select
@@ -948,8 +986,8 @@ function MeasuresPage() {
               onChange={(event) => setSelectedModelId(event.target.value)}
               placeholder={
                 modelsLoading
-                  ? 'Loading semantic models...'
-                  : 'Enter semantic model UUID'
+                  ? t('Loading semantic models...')
+                  : t('Enter semantic model UUID')
               }
               className={`${fieldClass} font-mono`}
             />
@@ -964,12 +1002,18 @@ function MeasuresPage() {
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search measures, expressions, definitions or synonyms..."
-            aria-label="Search measures"
+            placeholder={t(
+              'Search measures, expressions, definitions or synonyms...',
+            )}
+            aria-label={t('Search measures')}
             className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
           />
 
-          <div className="flex gap-1.5" role="group" aria-label="Approval filter">
+          <div
+            className="flex gap-1.5"
+            role="group"
+            aria-label={t('Approval filter')}
+          >
             {(
               [
                 ['all', 'All'],
@@ -987,7 +1031,7 @@ function MeasuresPage() {
                     : 'border border-neutral-300 hover:border-primary hover:bg-primary hover:text-primary-foreground dark:border-neutral-700'
                 }`}
               >
-                {label}
+                {t(label)}
               </button>
             ))}
           </div>
@@ -997,7 +1041,7 @@ function MeasuresPage() {
           <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-500">
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
               <label htmlFor="measures-per-page" className="font-medium">
-                Per page:
+                {t('Per page:')}
               </label>
               <input
                 id="measures-per-page"
@@ -1006,14 +1050,17 @@ function MeasuresPage() {
                 min={LIMITS.minPageSize}
                 max={LIMITS.maxPageSize}
                 step={1}
-                aria-label="Measures per page"
+                aria-label={t('Measures per page')}
                 value={pageSizeInput}
                 onChange={handlePageSizeInputChange}
                 onBlur={handlePageSizeInputBlur}
                 className="w-20 rounded-md border border-neutral-300 bg-transparent px-2 py-1 font-mono text-xs text-neutral-800 focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-200"
               />
 
-              <div className="flex items-center gap-1" aria-label="Quick page sizes">
+              <div
+                className="flex items-center gap-1"
+                aria-label={t('Quick page sizes')}
+              >
                 {PAGE_SIZE_PRESETS.map((preset) => (
                   <button
                     key={preset}
@@ -1033,8 +1080,16 @@ function MeasuresPage() {
 
             <span>
               {filtered.length === 0
-                ? `0 of ${measures.length} ${measures.length === 1 ? 'measure' : 'measures'}`
-                : `${rangeStart}–${rangeEnd} of ${filtered.length} (${measures.length} total)`}
+                ? t('0 of {{total}} {{label}}', {
+                    total: measures.length,
+                    label: measures.length === 1 ? t('measure') : t('measures'),
+                  })
+                : t('{{start}}–{{end}} of {{filtered}} ({{total}} total)', {
+                    start: rangeStart,
+                    end: rangeEnd,
+                    filtered: filtered.length,
+                    total: measures.length,
+                  })}
             </span>
           </div>
         )}
@@ -1042,17 +1097,18 @@ function MeasuresPage() {
 
       {!selectedModelId.trim() && !modelsLoading && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">No semantic model selected</p>
+          <p className="font-medium">{t('No semantic model selected')}</p>
           <p className="mt-1 text-sm text-neutral-500">
-            Select or enter a semantic model ID above to view and manage its
-            measures.
+            {t(
+              'Select or enter a semantic model ID above to view and manage its measures.',
+            )}
           </p>
         </div>
       )}
 
       {loading && (
         <p className="py-12 text-center text-sm text-neutral-500">
-          Loading measures...
+          {t('Loading measures...')}
         </p>
       )}
 
@@ -1068,7 +1124,7 @@ function MeasuresPage() {
             onClick={() => void loadMeasures()}
             className="mt-2 font-medium underline"
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
@@ -1078,14 +1134,13 @@ function MeasuresPage() {
         selectedModelId.trim() &&
         measures.length === 0 && (
           <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-            <p className="font-medium">No measures yet</p>
+            <p className="font-medium">{t('No measures yet')}</p>
 
             <p className="mt-1 text-sm text-neutral-500">
-              Import measures from a{' '}
-              <code className="rounded bg-neutral-100 px-1 py-0.5 font-mono text-xs dark:bg-neutral-800">
-                _measure.tmdl
-              </code>{' '}
-              file or add your first semantic measure manually.
+              {t(
+                'Import measures from a {{file}} file or add your first semantic measure manually.',
+                { file: '_measure.tmdl' },
+              )}
             </p>
 
             {canEdit && (
@@ -1095,7 +1150,7 @@ function MeasuresPage() {
                   onClick={() => setImportingTmdl(true)}
                   className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
                 >
-                  Import TMDL
+                  {t('Import TMDL')}
                 </button>
 
                 <button
@@ -1103,7 +1158,7 @@ function MeasuresPage() {
                   onClick={() => setEditing('new')}
                   className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  + New measure
+                  {t('+ New measure')}
                 </button>
               </div>
             )}
@@ -1115,7 +1170,7 @@ function MeasuresPage() {
         measures.length > 0 &&
         filtered.length === 0 && (
           <p className="py-12 text-center text-sm text-neutral-500">
-            No measures match your current filter.
+            {t('No measures match your current filter.')}
           </p>
         )}
 
@@ -1138,7 +1193,7 @@ function MeasuresPage() {
                           : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                       }`}
                     >
-                      {item.approved ? 'Approved' : 'Unapproved'}
+                      {item.approved ? t('Approved') : t('Unapproved')}
                     </span>
                   </div>
 
@@ -1187,10 +1242,10 @@ function MeasuresPage() {
                         }`}
                       >
                         {togglingApprovalId === item.id
-                          ? 'Updating...'
+                          ? t('Updating...')
                           : item.approved
-                            ? 'Revoke'
-                            : 'Approve'}
+                            ? t('Revoke')
+                            : t('Approve')}
                       </button>
                     )}
 
@@ -1200,7 +1255,7 @@ function MeasuresPage() {
                         onClick={() => setEditing(item)}
                         className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
                       >
-                        Edit
+                        {t('Edit')}
                       </button>
                     )}
 
@@ -1210,7 +1265,7 @@ function MeasuresPage() {
                         onClick={() => setDeleting(item)}
                         className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
                       >
-                        Delete
+                        {t('Delete')}
                       </button>
                     )}
                   </div>
@@ -1221,14 +1276,20 @@ function MeasuresPage() {
 
           {/* Pagination controls */}
           <nav
-            aria-label="Measures pagination"
+            aria-label={t('Measures pagination')}
             className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"
           >
             <p className="text-xs text-neutral-500">
-              Page <strong>{currentPage}</strong> of{' '}
-              <strong>{totalPages}</strong> ({effectivePageSize} per page ·{' '}
-              {filtered.length}{' '}
-              {filtered.length === 1 ? 'matching measure' : 'matching measures'})
+              {t('Page')} <strong>{currentPage}</strong> {t('of')}{' '}
+              <strong>{totalPages}</strong>{' '}
+              {t('({{size}} per page · {{count}} {{label}})', {
+                size: effectivePageSize,
+                count: filtered.length,
+                label:
+                  filtered.length === 1
+                    ? t('matching measure')
+                    : t('matching measures'),
+              })}
             </p>
 
             <div className="flex flex-wrap items-center gap-1">
@@ -1236,20 +1297,20 @@ function MeasuresPage() {
                 type="button"
                 onClick={() => setPage(1)}
                 disabled={currentPage <= 1}
-                aria-label="First page"
+                aria-label={t('First page')}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                First
+                {t('First')}
               </button>
 
               <button
                 type="button"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage <= 1}
-                aria-label="Previous page"
+                aria-label={t('Previous page')}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Previous
+                {t('Previous')}
               </button>
 
               {getPageNumbers(currentPage, totalPages).map((entry, index) =>
@@ -1281,20 +1342,20 @@ function MeasuresPage() {
                 type="button"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage >= totalPages}
-                aria-label="Next page"
+                aria-label={t('Next page')}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Next
+                {t('Next')}
               </button>
 
               <button
                 type="button"
                 onClick={() => setPage(totalPages)}
                 disabled={currentPage >= totalPages}
-                aria-label="Last page"
+                aria-label={t('Last page')}
                 className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                Last
+                {t('Last')}
               </button>
             </div>
           </nav>
@@ -1312,8 +1373,11 @@ function MeasuresPage() {
             setEditing(null)
             setToast(
               created
-                ? `"${saved.name}" created successfully.`
-                : `"${saved.name}" updated (approval reset to unapproved).`,
+                ? t('"{{name}}" created successfully.', { name: saved.name })
+                : t(
+                    '"{{name}}" updated (approval reset to unapproved).',
+                    { name: saved.name },
+                  ),
             )
           }}
         />
@@ -1328,7 +1392,16 @@ function MeasuresPage() {
             setImportingTmdl(false)
             void loadMeasures()
             setToast(
-              `Imported ${result.totalParsed} measures from "${result.tableName}" (${result.createdCount} created, ${result.updatedCount} updated, ${result.skippedCount} skipped).`,
+              t(
+                'Imported {{total}} measures from "{{table}}" ({{created}} created, {{updated}} updated, {{skipped}} skipped).',
+                {
+                  total: result.totalParsed,
+                  table: result.tableName,
+                  created: result.createdCount,
+                  updated: result.updatedCount,
+                  skipped: result.skippedCount,
+                },
+              ),
             )
           }}
         />
@@ -1344,7 +1417,9 @@ function MeasuresPage() {
             setMeasures((previous) =>
               previous.filter((item) => item.id !== deleting.id),
             )
-            setToast(`"${deleting.name}" deleted successfully.`)
+            setToast(
+              t('"{{name}}" deleted successfully.', { name: deleting.name }),
+            )
             setDeleting(null)
           }}
         />
@@ -1429,6 +1504,8 @@ function ImportTmdlDialog({
   onClose: () => void
   onImported: (result: ImportTmdlResult) => void
 }) {
+  const { t } = useTranslation()
+
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [tmdlContent, setTmdlContent] = useState('')
   const [targetTable, setTargetTable] = useState('_measure')
@@ -1473,13 +1550,17 @@ function ImportTmdlDialog({
     const trimmedTable = targetTable.trim() || '_measure'
 
     if (!selectedFile && !trimmedContent) {
-      setError('Select a .tmdl file or paste TMDL content to import.')
+      setError(
+        t('Select a .tmdl file or paste TMDL content to import.'),
+      )
       return
     }
 
     if (trimmedTable.length > LIMITS.targetTable) {
       setError(
-        `Target table name must be at most ${LIMITS.targetTable} characters.`,
+        t('Target table name must be at most {{max}} characters.', {
+          max: LIMITS.targetTable,
+        }),
       )
       return
     }
@@ -1530,15 +1611,19 @@ function ImportTmdlDialog({
       if (isApiError(err)) {
         if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
         } else if (err.status === 403) {
-          setError('You do not have permission to import measures.')
+          setError(t('You do not have permission to import measures.'))
         } else {
           setError(err.message)
         }
       } else {
-        setError('An unexpected error occurred while importing TMDL measures.')
+        setError(
+          t('An unexpected error occurred while importing TMDL measures.'),
+        )
       }
 
       setImporting(false)
@@ -1547,14 +1632,14 @@ function ImportTmdlDialog({
 
   return (
     <Modal
-      title="Import measures from TMDL"
+      title={t('Import measures from TMDL')}
       onClose={onClose}
       disabled={importing}
     >
       <form onSubmit={submit} className="space-y-4">
         <div className="block text-sm">
           <span className="mb-1 block font-medium">
-            TMDL File (<code className="font-mono text-xs">_measure.tmdl</code>)
+            {t('TMDL File ({{file}})', { file: '_measure.tmdl' })}
           </span>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1570,8 +1655,10 @@ function ImportTmdlDialog({
             {selectedFile && (
               <div className="flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-400">
                 <span>
-                  Selected: <strong>{selectedFile.name}</strong> (
-                  {Math.max(1, Math.round(selectedFile.size / 1024))} KB)
+                  {t('Selected: {{name}} ({{size}} KB)', {
+                    name: selectedFile.name,
+                    size: Math.max(1, Math.round(selectedFile.size / 1024)),
+                  })}
                 </span>
                 <button
                   type="button"
@@ -1579,7 +1666,7 @@ function ImportTmdlDialog({
                   disabled={importing}
                   className="underline hover:text-neutral-900 dark:hover:text-neutral-100"
                 >
-                  Clear
+                  {t('Clear')}
                 </button>
               </div>
             )}
@@ -1588,7 +1675,7 @@ function ImportTmdlDialog({
 
         <label className="block text-sm">
           <span className="mb-1 block font-medium">
-            Or Paste Raw TMDL Content
+            {t('Or Paste Raw TMDL Content')}
           </span>
           <textarea
             value={tmdlContent}
@@ -1598,14 +1685,18 @@ function ImportTmdlDialog({
             }}
             rows={6}
             disabled={importing}
-            placeholder={`table _measure\n\tmeasure 'Total Sales' = SUM(Sales[Amount])\n\t\tformatString: "$#,0.00"\n\t\tannotation Description = "Total sales amount"\n\t\tannotation Synonyms = "Revenue, Gross Sales"`}
+            placeholder={t(
+              'table _measure\n\tmeasure \'Total Sales\' = SUM(Sales[Amount])\n\t\tformatString: "$#,0.00"\n\t\tannotation Description = "Total sales amount"\n\t\tannotation Synonyms = "Revenue, Gross Sales"',
+            )}
             className={`${fieldClass} font-mono text-xs`}
           />
         </label>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="block text-sm">
-            <span className="mb-1 block font-medium">Target Table Name</span>
+            <span className="mb-1 block font-medium">
+              {t('Target Table Name')}
+            </span>
             <input
               value={targetTable}
               onChange={(event) => setTargetTable(event.target.value)}
@@ -1624,7 +1715,7 @@ function ImportTmdlDialog({
               disabled={importing}
               className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700"
             />
-            <span>Overwrite existing measures with same name</span>
+            <span>{t('Overwrite existing measures with same name')}</span>
           </label>
         </div>
 
@@ -1641,7 +1732,7 @@ function ImportTmdlDialog({
             disabled={importing}
             className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            Cancel
+            {t('Cancel')}
           </button>
 
           <button
@@ -1649,7 +1740,7 @@ function ImportTmdlDialog({
             disabled={importing}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            {importing ? 'Importing...' : 'Import measures'}
+            {importing ? t('Importing...') : t('Import measures')}
           </button>
         </div>
       </form>
@@ -1674,6 +1765,8 @@ function MeasureDialog({
   onClose: () => void
   onSaved: (saved: Measure, created: boolean) => void
 }) {
+  const { t } = useTranslation()
+
   const [form, setForm] = useState<FormState>(
     measure
       ? {
@@ -1685,7 +1778,7 @@ function MeasureDialog({
         }
       : EMPTY_FORM,
   )
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -1722,36 +1815,48 @@ function MeasureDialog({
     const businessDefinition = form.businessDefinition.trim()
 
     if (!name) {
-      setError('Measure name is required.')
+      setError(t('Measure name is required.'))
       return
     }
 
     if (!expression) {
-      setError('Expression is required.')
+      setError(t('Expression is required.'))
       return
     }
 
     if (name.length > LIMITS.name) {
-      setError(`Measure name must be at most ${LIMITS.name} characters.`)
+      setError(
+        t('Measure name must be at most {{max}} characters.', {
+          max: LIMITS.name,
+        }),
+      )
       return
     }
 
     if (description.length > LIMITS.description) {
       setError(
-        `Description must be at most ${LIMITS.description} characters.`,
+        t('Description must be at most {{max}} characters.', {
+          max: LIMITS.description,
+        }),
       )
       return
     }
 
     if (businessDefinition.length > LIMITS.businessDefinition) {
       setError(
-        `Business definition must be at most ${LIMITS.businessDefinition} characters.`,
+        t('Business definition must be at most {{max}} characters.', {
+          max: LIMITS.businessDefinition,
+        }),
       )
       return
     }
 
     if (synonyms.length > LIMITS.synonyms) {
-      setError(`A maximum of ${LIMITS.synonyms} synonyms is allowed.`)
+      setError(
+        t('A maximum of {{max}} synonyms is allowed.', {
+          max: LIMITS.synonyms,
+        }),
+      )
       return
     }
 
@@ -1788,25 +1893,31 @@ function MeasureDialog({
       }
 
       onSaved(saved, !measure)
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError('You do not have permission to modify measures.')
-        } else if (error.status === 409) {
-          setError(`A measure named "${name}" already exists in this model.`)
+        } else if (err.status === 403) {
+          setError(t('You do not have permission to modify measures.'))
+        } else if (err.status === 409) {
+          setError(
+            t('A measure named "{{name}}" already exists in this model.', {
+              name,
+            }),
+          )
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
-        setError('An unexpected error occurred while saving the measure.')
+        setError(t('An unexpected error occurred while saving the measure.'))
       }
 
       setSaving(false)
@@ -1815,13 +1926,13 @@ function MeasureDialog({
 
   return (
     <Modal
-      title={measure ? 'Edit measure' : 'New measure'}
+      title={measure ? t('Edit measure') : t('New measure')}
       onClose={onClose}
       disabled={saving}
     >
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Name</span>
+          <span className="mb-1 block font-medium">{t('Name')}</span>
           <input
             ref={firstField}
             value={form.name}
@@ -1829,14 +1940,16 @@ function MeasureDialog({
               setForm((previous) => ({ ...previous, name: event.target.value }))
             }
             maxLength={LIMITS.name}
-            placeholder="e.g. Total Net Sales"
+            placeholder={t('e.g. Total Net Sales')}
             required
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Expression (DAX / SQL)</span>
+          <span className="mb-1 block font-medium">
+            {t('Expression (DAX / SQL)')}
+          </span>
           <textarea
             value={form.expression}
             onChange={(event) =>
@@ -1846,14 +1959,16 @@ function MeasureDialog({
               }))
             }
             rows={4}
-            placeholder="e.g. SUM(Sales[NetAmount])"
+            placeholder={t('e.g. SUM(Sales[NetAmount])')}
             required
             className={`${fieldClass} font-mono`}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Business Definition</span>
+          <span className="mb-1 block font-medium">
+            {t('Business Definition')}
+          </span>
           <textarea
             value={form.businessDefinition}
             onChange={(event) =>
@@ -1864,13 +1979,17 @@ function MeasureDialog({
             }
             maxLength={LIMITS.businessDefinition}
             rows={3}
-            placeholder="Explain how business users and AI should interpret this metric"
+            placeholder={t(
+              'Explain how business users and AI should interpret this metric',
+            )}
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Technical Description</span>
+          <span className="mb-1 block font-medium">
+            {t('Technical Description')}
+          </span>
           <textarea
             value={form.description}
             onChange={(event) =>
@@ -1881,13 +2000,13 @@ function MeasureDialog({
             }
             maxLength={LIMITS.description}
             rows={2}
-            placeholder="Optional notes on filters, grain, or edge cases"
+            placeholder={t('Optional notes on filters, grain, or edge cases')}
             className={fieldClass}
           />
         </label>
 
         <label className="block text-sm">
-          <span className="mb-1 block font-medium">Synonyms</span>
+          <span className="mb-1 block font-medium">{t('Synonyms')}</span>
           <input
             value={form.synonyms}
             onChange={(event) =>
@@ -1896,7 +2015,7 @@ function MeasureDialog({
                 synonyms: event.target.value,
               }))
             }
-            placeholder="Comma-separated, e.g. net revenue, top-line sales"
+            placeholder={t('Comma-separated, e.g. net revenue, top-line sales')}
             className={fieldClass}
           />
 
@@ -1908,8 +2027,11 @@ function MeasureDialog({
                   : 'text-neutral-500'
               }`}
             >
-              {synonyms.length}/{LIMITS.synonyms}{' '}
-              {synonyms.length === 1 ? 'synonym' : 'synonyms'}
+              {t('{{count}}/{{max}} {{label}}', {
+                count: synonyms.length,
+                max: LIMITS.synonyms,
+                label: synonyms.length === 1 ? t('synonym') : t('synonyms'),
+              })}
             </span>
           )}
         </label>
@@ -1927,7 +2049,7 @@ function MeasureDialog({
             disabled={saving}
             className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            Cancel
+            {t('Cancel')}
           </button>
 
           <button
@@ -1935,7 +2057,11 @@ function MeasureDialog({
             disabled={saving}
             className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
-            {saving ? 'Saving...' : measure ? 'Save changes' : 'Add measure'}
+            {saving
+              ? t('Saving...')
+              : measure
+                ? t('Save changes')
+                : t('Add measure')}
           </button>
         </div>
       </form>
@@ -1960,6 +2086,8 @@ function DeleteMeasureDialog({
   onClose: () => void
   onDeleted: () => void
 }) {
+  const { t } = useTranslation()
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const isMounted = useRef(true)
@@ -1991,23 +2119,27 @@ function DeleteMeasureDialog({
       }
 
       onDeleted()
-    } catch (error) {
+    } catch (err) {
       if (!isMounted.current) {
         return
       }
 
-      if (isApiError(error)) {
-        if (error.status === 401) {
+      if (isApiError(err)) {
+        if (err.status === 401) {
           setError(
-            'Authentication failed. Missing or expired access token. Please sign in again.',
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
           )
-        } else if (error.status === 403) {
-          setError('Only administrators can delete measures.')
+        } else if (err.status === 403) {
+          setError(t('Only administrators can delete measures.'))
         } else {
-          setError(error.message)
+          setError(err.message)
         }
       } else {
-        setError('An unexpected error occurred while deleting the measure.')
+        setError(
+          t('An unexpected error occurred while deleting the measure.'),
+        )
       }
 
       setBusy(false)
@@ -2015,10 +2147,12 @@ function DeleteMeasureDialog({
   }
 
   return (
-    <Modal title="Delete measure" onClose={onClose} disabled={busy}>
+    <Modal title={t('Delete measure')} onClose={onClose} disabled={busy}>
       <p className="text-sm">
-        Delete <strong>{measure.name}</strong>? This removes the measure
-        definition and cannot be undone.
+        {t(
+          'Delete {{name}}? This removes the measure definition and cannot be undone.',
+          { name: measure.name },
+        )}
       </p>
 
       {error && (
@@ -2034,7 +2168,7 @@ function DeleteMeasureDialog({
           disabled={busy}
           className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         >
-          Cancel
+          {t('Cancel')}
         </button>
 
         <button
@@ -2043,10 +2177,9 @@ function DeleteMeasureDialog({
           disabled={busy}
           className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
         >
-          {busy ? 'Deleting...' : 'Delete'}
+          {busy ? t('Deleting...') : t('Delete')}
         </button>
       </div>
     </Modal>
   )
 }
-

@@ -173,6 +173,7 @@ function Nav({
       icon: FileQuestionMark,
     },
     { to: '/orgs/$orgId/measures', label: 'Measures', icon: SigmaIcon },
+    { to: '/orgs/$orgId/measuresimprovedai', label: 'Measures Improved', icon: SigmaIcon },
     { to: '/orgs/$orgId/members', label: 'Members', icon: Users },
     { to: '/orgs/$orgId/okta', label: 'Okta', icon: BoxesLinked },
     {

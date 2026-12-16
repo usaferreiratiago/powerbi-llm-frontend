@@ -113,7 +113,7 @@ const SAMPLE_LAYOUT_JSON = JSON.stringify(
     semanticModelId: null,
     aiUsed: false,
     summary:
-      'Generated report layout "PRODUCT Report" with 1 page(s) and 4 visual container(s) from 1 TMDL table(s).',
+      "Generated report layout 'PRODUCT Report' with 1 page(s) and 4 visual container(s) from 1 TMDL table(s).",
     extractedMetadata: {
       tables: ["PRODUCT"],
       measures: [

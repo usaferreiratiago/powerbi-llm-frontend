@@ -1,411 +1,1956 @@
-import { createFileRoute } from '@tanstack/react-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+// src/routes/orgs.$orgId.measuresimprovedai.tsx
+import { createFileRoute } from '@tanstack/react-router'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
+import { useTranslation } from 'react-i18next'
+import { toast as sonnerToast } from 'sonner'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
+import i18n from '@/i18n'
+
+export const Route = createFileRoute('/orgs/$orgId/measuresimprovedai')({
+  component: MeasuresImprovedAiRouteComponent,
+})
 
 /* -------------------------------------------------------------------------- */
-/* Types                                                                      */
+/* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-export interface MeasuresImprovedAiRecord {
-  id: string;
-  organizationId: string;
-  semanticModelId: string;
-  sourceMeasureId: string | null;
-  name: string;
-  expression: string;
-  description: string | null;
-  businessDefinition: string | null;
-  synonyms: string[] | unknown;
-  approved: boolean;
-  improvementComparison: string | null;
-  improvementPercentage: number;
-  createdAt?: string;
-  updatedAt?: string;
-}
+const API_URL = (
+  (import.meta.env.VITE_API_URL as string | undefined) ??
+  (import.meta.env.VITE_BACKEND_URL as string | undefined) ??
+  'http://localhost:3000'
+).replace(/\/+$/, '')
 
-export interface DaxRuleFinding {
-  ruleId: string;
-  title: string;
-  severity: 'HIGH' | 'MEDIUM' | 'LOW';
-  performanceImpactPoints: number;
-  detail: string;
-}
+const API_PREFIX = '/api/v1'
 
-export interface DaxAnalysisResult {
-  measureName: string;
-  originalExpression: string;
-  improvedExpression: string;
-  improvementPercentage: number;
-  improvementComparison: string;
-  improvementsSummaryDescription: string;
-  findings: DaxRuleFinding[];
-}
+const LIMITS = {
+  name: 200,
+  description: 4000,
+  businessDefinition: 2000,
+  synonyms: 50,
+  minPageSize: 1,
+  maxPageSize: 500,
+} as const
 
-export interface McpToolDefinition {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-}
+const PAGE_SIZE_PRESETS = [10, 20, 50, 100] as const
+const DEFAULT_PAGE_SIZE = 20
 
-export interface McpManifestResponse {
-  name: string;
-  version: string;
-  protocolVersion: string;
-  capabilities: { tools: Record<string, unknown> };
-  tools: McpToolDefinition[];
-}
-
-export interface OptimizeMeasuresResponse {
-  organizationId: string;
-  semanticModelId?: string;
-  processedCount: number;
-  items?: Array<{
-    sourceMeasureId: string;
-    improvedRecordId: string;
-    name: string;
-    originalExpression?: string;
-    expression?: string;
-    improvementPercentage: number;
-    description: string | null;
-    improvementComparison: string | null;
-    findings: DaxRuleFinding[];
-  }>;
-}
-
-interface SemanticModelOption {
-  id: string;
-  name: string;
-}
-
-interface MeasureOption {
-  id: string;
-  name: string;
-  semanticModelId: string;
-  expression: string;
-}
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options })
 
 /* -------------------------------------------------------------------------- */
-/* API & Auth Helpers                                                         */
+/* API types                                                                  */
 /* -------------------------------------------------------------------------- */
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL ??
-  import.meta.env.VITE_BACKEND_URL ??
-  ''
-).replace(/\/+$/, '');
+type ApiErrorResponse = {
+  message?: string | string[]
+  error?: string
+  statusCode?: number
+}
 
-function resolveAuthToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  const keys = [
-    'accessToken',
-    'access_token',
-    'token',
-    'authToken',
-    'jwt',
-  ];
-  for (const key of keys) {
-    const localVal = window.localStorage.getItem(key);
-    if (localVal) return localVal;
-    const sessionVal = window.sessionStorage.getItem(key);
-    if (sessionVal) return sessionVal;
+class ApiError extends Error {
+  readonly status: number
+  readonly body: unknown
+
+  constructor(status: number, message: string, body?: unknown) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.body = body
   }
-  return null;
 }
 
-function buildAuthHeaders(extra?: HeadersInit): Record<string, string> {
-  const token = resolveAuthToken();
-  const headers: Record<string, string> = {
-    ...(extra as Record<string, string> | undefined),
-  };
-  if (token && !headers.Authorization) {
-    headers.Authorization = `Bearer ${token}`;
+type SemanticModelSummary = {
+  id: string
+  name: string
+  description?: string | null
+  sourceType?: string
+  status?: string
+  version?: number
+}
+
+type MeasureSummary = {
+  id: string
+  organizationId: string
+  semanticModelId: string
+  name: string
+  expression: string
+}
+
+type MeasuresImprovedAiRecord = {
+  id: string
+  organizationId: string
+  semanticModelId: string
+  sourceMeasureId: string | null
+  name: string
+  expression: string
+  description?: string | null
+  businessDefinition?: string | null
+  synonyms: string[]
+  approved: boolean
+  improvementComparison?: string | null
+  improvementPercentage: number
+  createdAt?: string
+  updatedAt?: string
+}
+
+type DaxRuleFinding = {
+  ruleId: string
+  title: string
+  severity: 'HIGH' | 'MEDIUM' | 'LOW'
+  performanceImpactPoints: number
+  detail: string
+}
+
+type DaxAnalysisResult = {
+  measureName: string
+  originalExpression: string
+  improvedExpression: string
+  improvementPercentage: number
+  improvementComparison: string
+  improvementsSummaryDescription: string
+  findings: DaxRuleFinding[]
+}
+
+type McpToolDefinition = {
+  name: string
+  description: string
+  inputSchema: Record<string, unknown>
+}
+
+type McpManifestResponse = {
+  name: string
+  version: string
+  protocolVersion: string
+  capabilities: { tools: Record<string, unknown> }
+  tools: McpToolDefinition[]
+}
+
+type OptimizeMeasuresBatchItem = {
+  sourceMeasureId: string
+  improvedRecordId: string
+  name: string
+  originalExpression?: string
+  expression?: string
+  improvementPercentage: number
+  description: string | null
+  improvementComparison: string | null
+  findings: DaxRuleFinding[]
+}
+
+type OptimizeMeasuresBatchResult = {
+  organizationId: string
+  semanticModelId?: string
+  processedCount: number
+  items: OptimizeMeasuresBatchItem[]
+}
+
+type Role = 'OWNER' | 'ADMIN' | 'EDITOR' | 'VIEWER'
+
+type CurrentUser = {
+  id?: string
+  sub?: string
+  email?: string
+  userId?: string
+}
+
+type MemberRecord = {
+  role?: string
+  userId?: string
+  email?: string
+  user?: {
+    id?: string
+    email?: string
   }
-  return headers;
 }
 
-async function apiRequest<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const headers = buildAuthHeaders({
-    'Content-Type': 'application/json',
-    ...init?.headers,
-  });
+type FormState = {
+  name: string
+  semanticModelId: string
+  sourceMeasureId: string
+  expression: string
+  businessDefinition: string
+  description: string
+  synonyms: string
+  improvementComparison: string
+  improvementPercentage: string
+  approved: boolean
+}
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers,
-    credentials: init?.credentials ?? 'include',
-  });
+const EMPTY_FORM: FormState = {
+  name: '',
+  semanticModelId: '',
+  sourceMeasureId: '',
+  expression: '',
+  businessDefinition: '',
+  description: '',
+  synonyms: '',
+  improvementComparison: '',
+  improvementPercentage: '0',
+  approved: false,
+}
 
-  if (!response.ok) {
-    let errorMessage = `Request failed with status ${response.status}`;
+const ROLE_RANK: Record<Role, number> = {
+  VIEWER: 1,
+  EDITOR: 2,
+  ADMIN: 3,
+  OWNER: 4,
+}
+
+/* -------------------------------------------------------------------------- */
+/* Authentication                                                             */
+/* -------------------------------------------------------------------------- */
+
+const TOKEN_STORAGE_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+  'auth',
+  'session',
+  'user',
+] as const
+
+const TOKEN_OBJECT_KEYS = [
+  'accessToken',
+  'access_token',
+  'token',
+  'authToken',
+  'auth_token',
+  'jwt',
+] as const
+
+const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+
+function isJwtValid(token: string): boolean {
+  if (!JWT_PATTERN.test(token)) {
+    return true
+  }
+
+  try {
+    const payloadSegment = token.split('.')[1]
+    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64.padEnd(
+      base64.length + ((4 - (base64.length % 4)) % 4),
+      '=',
+    )
+    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
+
+    if (typeof decoded.exp === 'number') {
+      return decoded.exp * 1000 > Date.now()
+    }
+  } catch {
+    return false
+  }
+
+  return true
+}
+
+function extractToken(
+  value: unknown,
+  depth = 0,
+  requireJwtFormat = false,
+): string | null {
+  if (!value || depth > 4) {
+    return null
+  }
+
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+
+    if (!normalized) {
+      return null
+    }
+
+    if (normalized.startsWith('Bearer ')) {
+      const stripped = normalized.slice(7).trim()
+      return stripped && (!requireJwtFormat || JWT_PATTERN.test(stripped))
+        ? stripped
+        : null
+    }
+
+    if (
+      (normalized.startsWith('{') && normalized.endsWith('}')) ||
+      (normalized.startsWith('"') && normalized.endsWith('"'))
+    ) {
+      try {
+        const parsed: unknown = JSON.parse(normalized)
+        return extractToken(parsed, depth + 1, requireJwtFormat)
+      } catch {
+        return !requireJwtFormat || JWT_PATTERN.test(normalized)
+          ? normalized
+          : null
+      }
+    }
+
+    if (requireJwtFormat && !JWT_PATTERN.test(normalized)) {
+      return null
+    }
+
+    return normalized
+  }
+
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>
+
+    for (const key of TOKEN_OBJECT_KEYS) {
+      if (key in record) {
+        const found = extractToken(record[key], depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+
+    for (const nested of Object.values(record)) {
+      if (nested && typeof nested === 'object') {
+        const found = extractToken(nested, depth + 1, requireJwtFormat)
+        if (found) {
+          return found
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+function getToken(): string | null {
+  if (typeof window === 'undefined') {
+    return null
+  }
+
+  const storages: Storage[] = []
+
+  try {
+    storages.push(window.localStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  try {
+    storages.push(window.sessionStorage)
+  } catch {
+    // Ignore storage read errors in restricted environments.
+  }
+
+  let fallbackExpiredToken: string | null = null
+
+  for (const storage of storages) {
+    for (const key of TOKEN_STORAGE_KEYS) {
+      try {
+        const token = extractToken(storage.getItem(key))
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
+      } catch {
+        // Ignore storage read errors.
+      }
+    }
+  }
+
+  for (const storage of storages) {
     try {
-      const payload = await response.json();
-      if (typeof payload?.message === 'string') {
-        errorMessage = payload.message;
-      } else if (Array.isArray(payload?.message)) {
-        errorMessage = payload.message.join(', ');
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index)
+        if (!key) {
+          continue
+        }
+
+        const token = extractToken(storage.getItem(key), 0, true)
+        if (token) {
+          if (isJwtValid(token)) {
+            return token
+          }
+          fallbackExpiredToken ??= token
+        }
       }
     } catch {
-      const text = await response.text().catch(() => '');
-      if (text) errorMessage = text;
+      // Ignore storage iteration errors.
     }
-    throw new Error(errorMessage);
+  }
+
+  return fallbackExpiredToken
+}
+
+/* -------------------------------------------------------------------------- */
+/* HTTP client                                                                */
+/* -------------------------------------------------------------------------- */
+
+function getErrorMessage(body: unknown, fallback: string): string {
+  if (!body || typeof body !== 'object') {
+    return fallback
+  }
+
+  const response = body as ApiErrorResponse
+
+  if (Array.isArray(response.message)) {
+    return response.message.join(', ')
+  }
+
+  if (typeof response.message === 'string' && response.message.trim()) {
+    return response.message
+  }
+
+  if (typeof response.error === 'string' && response.error.trim()) {
+    return response.error
+  }
+
+  return fallback
+}
+
+async function buildHeaders(initHeaders?: HeadersInit): Promise<Headers> {
+  const token = getToken()
+  const headers = new Headers(initHeaders)
+
+  if (!headers.has('Accept')) {
+    headers.set('Accept', 'application/json')
+  }
+
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
+  return headers
+}
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = await buildHeaders(init.headers)
+
+  if (
+    init.body &&
+    !(init.body instanceof FormData) &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  const hasAuth = headers.has('Authorization')
+  const url = `${API_URL}${API_PREFIX}${path}`
+
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: hasAuth ? 'omit' : 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    throw new ApiError(
+      0,
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
+    )
   }
 
   if (response.status === 204) {
-    return undefined as T;
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        response.statusText || tNonHook('Request failed.'),
+      )
+    }
+
+    return undefined as T
   }
 
-  return (await response.json()) as T;
+  const contentType = response.headers.get('content-type') ?? ''
+
+  let body: unknown = null
+
+  if (contentType.includes('application/json')) {
+    body = await response.json().catch(() => null)
+  } else {
+    body = await response.text().catch(() => null)
+  }
+
+  if (!response.ok) {
+    const fallback =
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
+
+    throw new ApiError(response.status, getErrorMessage(body, fallback), body)
+  }
+
+  return body as T
+}
+
+async function requestRawText(
+  path: string,
+  init: RequestInit = {},
+): Promise<string> {
+  const headers = await buildHeaders(init.headers)
+  headers.set('Accept', 'text/plain, */*')
+
+  const hasAuth = headers.has('Authorization')
+  const url = `${API_URL}${API_PREFIX}${path}`
+
+  let response: Response
+
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      credentials: hasAuth ? 'omit' : 'include',
+      cache: 'no-store',
+    })
+  } catch {
+    throw new ApiError(
+      0,
+      tNonHook(
+        'Unable to connect to the server. Check your network connection and API URL.',
+      ),
+    )
+  }
+
+  const text = await response.text().catch(() => '')
+
+  if (!response.ok) {
+    let parsed: unknown = null
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = text
+    }
+
+    const fallback =
+      response.statusText ||
+      tNonHook('Request failed with status {{status}}.', {
+        status: response.status,
+      })
+
+    throw new ApiError(response.status, getErrorMessage(parsed, fallback), parsed)
+  }
+
+  return text
+}
+
+/* -------------------------------------------------------------------------- */
+/* Utilities                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function parseSynonyms(raw: string): string[] {
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,\n]/)
+        .map((value) => value.trim())
+        .filter(Boolean),
+    ),
+  )
 }
 
 function normalizeSynonyms(value: unknown): string[] {
   if (Array.isArray(value)) {
-    return value.map(String).filter(Boolean);
+    return value
+      .map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim()))
+      .filter(Boolean)
   }
+
   if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (!trimmed) return [];
+    const trimmed = value.trim()
+    if (!trimmed) {
+      return []
+    }
     if (trimmed.startsWith('[')) {
       try {
-        const parsed = JSON.parse(trimmed);
+        const parsed: unknown = JSON.parse(trimmed)
         if (Array.isArray(parsed)) {
-          return parsed.map(String).filter(Boolean);
+          return parsed
+            .map((item) => String(item ?? '').trim())
+            .filter(Boolean)
         }
       } catch {
-        // Fallback to comma-separated parsing
+        // Fallback to comma-separated parsing.
       }
     }
-    return trimmed
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    return parseSynonyms(trimmed)
   }
-  return [];
+
+  return []
 }
 
-function severityBadgeStyle(
-  severity: DaxRuleFinding['severity'],
-): React.CSSProperties {
+function normalizeRecord(raw: MeasuresImprovedAiRecord): MeasuresImprovedAiRecord {
+  const numericGain = Number(raw.improvementPercentage)
+  return {
+    ...raw,
+    synonyms: normalizeSynonyms(raw.synonyms),
+    approved: Boolean(raw.approved),
+    improvementPercentage: Number.isFinite(numericGain) ? numericGain : 0,
+  }
+}
+
+function sortByName(
+  first: MeasuresImprovedAiRecord,
+  second: MeasuresImprovedAiRecord,
+): number {
+  return first.name.localeCompare(second.name, undefined, {
+    sensitivity: 'base',
+  })
+}
+
+function normalizeRole(value: unknown): Role | null {
+  if (typeof value !== 'string') {
+    return null
+  }
+
+  const upper = value.toUpperCase()
+
+  if (
+    upper === 'OWNER' ||
+    upper === 'ADMIN' ||
+    upper === 'EDITOR' ||
+    upper === 'VIEWER'
+  ) {
+    return upper
+  }
+
+  return null
+}
+
+function extractList<T>(payload: unknown): T[] {
+  if (Array.isArray(payload)) {
+    return payload as T[]
+  }
+
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>
+    if (Array.isArray(record.data)) return record.data as T[]
+    if (Array.isArray(record.items)) return record.items as T[]
+    if (Array.isArray(record.members)) return record.members as T[]
+    if (Array.isArray(record.models)) return record.models as T[]
+    if (Array.isArray(record.measures)) return record.measures as T[]
+  }
+
+  return []
+}
+
+function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError
+}
+
+function sanitizePageSize(value: unknown): number {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) {
+    return DEFAULT_PAGE_SIZE
+  }
+  const integer = Math.floor(numeric)
+  if (integer < LIMITS.minPageSize) {
+    return LIMITS.minPageSize
+  }
+  if (integer > LIMITS.maxPageSize) {
+    return LIMITS.maxPageSize
+  }
+  return integer
+}
+
+function getPageNumbers(
+  currentPage: number,
+  totalPages: number,
+): (number | 'ellipsis')[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1)
+  }
+
+  const pages: (number | 'ellipsis')[] = [1]
+  const start = Math.max(2, currentPage - 1)
+  const end = Math.min(totalPages - 1, currentPage + 1)
+
+  if (start > 2) {
+    pages.push('ellipsis')
+  }
+
+  for (let page = start; page <= end; page += 1) {
+    pages.push(page)
+  }
+
+  if (end < totalPages - 1) {
+    pages.push('ellipsis')
+  }
+
+  pages.push(totalPages)
+  return pages
+}
+
+function severityClasses(severity: DaxRuleFinding['severity']): string {
   if (severity === 'HIGH') {
-    return {
-      backgroundColor: '#fef2f2',
-      color: '#b91c1c',
-      border: '1px solid #fecaca',
-    };
+    return 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
   }
   if (severity === 'MEDIUM') {
-    return {
-      backgroundColor: '#fffbeb',
-      color: '#b45309',
-      border: '1px solid #fde68a',
-    };
+    return 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
   }
-  return {
-    backgroundColor: '#eff6ff',
-    color: '#1d4ed8',
-    border: '1px solid #bfdbfe',
-  };
+  return 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
 }
 
 /* -------------------------------------------------------------------------- */
-/* Route Definition                                                           */
+/* Measures Improved AI page                                                  */
 /* -------------------------------------------------------------------------- */
 
-export const Route = createFileRoute('/orgs/$orgId/measuresimprovedai')({
-  component: MeasuresImprovedAiPage,
-});
+function MeasuresImprovedAiRouteComponent() {
+  const { t } = useTranslation()
 
-/* -------------------------------------------------------------------------- */
-/* Main Component                                                             */
-/* -------------------------------------------------------------------------- */
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`)
+      }}
+    >
+      <MeasuresImprovedAiPage />
+    </LanguageCookieProvider>
+  )
+}
 
-export function MeasuresImprovedAiPage() {
-  const { orgId } = Route.useParams();
+function MeasuresImprovedAiPage() {
+  const { t } = useTranslation()
+  const { orgId } = Route.useParams() as { orgId: string }
 
-  // Records & filtering state
-  const [records, setRecords] = useState<MeasuresImprovedAiRecord[]>([]);
-  const [semanticModels, setSemanticModels] = useState<SemanticModelOption[]>([]);
-  const [sourceMeasures, setSourceMeasures] = useState<MeasureOption[]>([]);
-  const [selectedModelFilter, setSelectedModelFilter] = useState<string>('');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [onlyApproved, setOnlyApproved] = useState<boolean>(false);
+  const [models, setModels] = useState<SemanticModelSummary[]>([])
+  const [selectedModelId, setSelectedModelId] = useState('')
+  const [modelsLoading, setModelsLoading] = useState(true)
 
-  // Loading & feedback state
-  const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [isOptimizing, setIsOptimizing] = useState<boolean>(false);
-  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-  const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [isExportingTmdl, setIsExportingTmdl] = useState<boolean>(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [sourceMeasures, setSourceMeasures] = useState<MeasureSummary[]>([])
+  const [selectedMeasureIds, setSelectedMeasureIds] = useState<string[]>([])
+  const [overwriteExisting, setOverwriteExisting] = useState(true)
 
-  // MCP state
+  const [records, setRecords] = useState<MeasuresImprovedAiRecord[]>([])
+  const [role, setRole] = useState<Role | null>(null)
+  const [roleResolved, setRoleResolved] = useState(false)
   const [mcpManifest, setMcpManifest] = useState<McpManifestResponse | null>(
     null,
-  );
-  const [optimizeModelId, setOptimizeModelId] = useState<string>('');
-  const [selectedMeasureIds, setSelectedMeasureIds] = useState<string[]>([]);
-  const [overwriteExisting, setOverwriteExisting] = useState<boolean>(true);
-  const [lastBatchResult, setLastBatchResult] =
-    useState<OptimizeMeasuresResponse | null>(null);
+  )
 
-  // Live DAX Analyzer state (via MCP tools/call -> analyze_dax_measure)
-  const [analyzerName, setAnalyzerName] = useState<string>('Gross Margin %');
-  const [analyzerExpression, setAnalyzerExpression] = useState<string>(
-    'Sales[GrossProfit] / Sales[TotalRevenue]',
-  );
-  const [analysisResult, setAnalysisResult] = useState<DaxAnalysisResult | null>(
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const [search, setSearch] = useState('')
+  const [approvalFilter, setApprovalFilter] = useState<
+    'all' | 'approved' | 'unapproved'
+  >('all')
+
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE)
+  const [pageSizeInput, setPageSizeInput] = useState<string>(
+    String(DEFAULT_PAGE_SIZE),
+  )
+
+  const [editing, setEditing] = useState<MeasuresImprovedAiRecord | 'new' | null>(
     null,
-  );
+  )
+  const [initialEditorDraft, setInitialEditorDraft] =
+    useState<Partial<FormState> | null>(null)
+  const [optimizing, setOptimizing] = useState(false)
+  const [exportingTmdl, setExportingTmdl] = useState(false)
+  const [analyzerOpen, setAnalyzerOpen] = useState(false)
+  const [inspectingDiff, setInspectingDiff] =
+    useState<MeasuresImprovedAiRecord | null>(null)
+  const [deleting, setDeleting] = useState<MeasuresImprovedAiRecord | null>(
+    null,
+  )
+  const [togglingApprovalId, setTogglingApprovalId] = useState<string | null>(
+    null,
+  )
 
-  // Create / Edit drawer/modal form state
-  const [editingRecord, setEditingRecord] =
-    useState<MeasuresImprovedAiRecord | null>(null);
-  const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
-  const [formName, setFormName] = useState<string>('');
-  const [formSemanticModelId, setFormSemanticModelId] = useState<string>('');
-  const [formSourceMeasureId, setFormSourceMeasureId] = useState<string>('');
-  const [formExpression, setFormExpression] = useState<string>('');
-  const [formDescription, setFormDescription] = useState<string>('');
-  const [formBusinessDefinition, setFormBusinessDefinition] =
-    useState<string>('');
-  const [formSynonyms, setFormSynonyms] = useState<string>('');
-  const [formImprovementComparison, setFormImprovementComparison] =
-    useState<string>('');
-  const [formImprovementPercentage, setFormImprovementPercentage] =
-    useState<number>(0);
-  const [formApproved, setFormApproved] = useState<boolean>(false);
+  const [toast, setToast] = useState<string | null>(null)
 
-  // Comparison inspection modal/panel
-  const [inspectedRecord, setInspectedRecord] =
-    useState<MeasuresImprovedAiRecord | null>(null);
+  const requestId = useRef(0)
 
-  const loadContextOptions = useCallback(async () => {
-    try {
-      const modelsRes = await apiRequest<
-        SemanticModelOption[] | { items?: SemanticModelOption[] }
-      >(
-        `/api/v1/semantic-models?organizationId=${encodeURIComponent(orgId)}`,
-      ).catch(() => []);
-      const modelsList = Array.isArray(modelsRes)
-        ? modelsRes
-        : Array.isArray(modelsRes?.items)
-          ? modelsRes.items
-          : [];
-      setSemanticModels(modelsList);
+  const canEdit =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.EDITOR
+  const canApprove =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
+  const canDelete =
+    !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
 
-      const measuresRes = await apiRequest<
-        MeasureOption[] | { items?: MeasureOption[] }
-      >(`/api/v1/measures?organizationId=${encodeURIComponent(orgId)}`).catch(
-        () => [],
-      );
-      const measuresList = Array.isArray(measuresRes)
-        ? measuresRes
-        : Array.isArray(measuresRes?.items)
-          ? measuresRes.items
-          : [];
-      setSourceMeasures(measuresList);
-    } catch {
-      // Optional context endpoints may vary; CRUD & MCP remain independent
-    }
-  }, [orgId]);
-
-  const loadMcpManifest = useCallback(async () => {
-    try {
-      const manifest = await apiRequest<McpManifestResponse>(
-        '/api/v1/measures-improved-ai/mcp/manifest',
-      );
-      setMcpManifest(manifest);
-    } catch {
-      // Non-blocking manifest fetch
-    }
-  }, []);
-
-  const loadImprovedMeasures = useCallback(async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const params = new URLSearchParams({ organizationId: orgId });
-      if (selectedModelFilter) {
-        params.set('semanticModelId', selectedModelFilter);
-      }
-      const data = await apiRequest<MeasuresImprovedAiRecord[]>(
-        `/api/v1/measures-improved-ai?${params.toString()}`,
-      );
-      setRecords(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to load improved measures.',
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, [orgId, selectedModelFilter]);
+  /* ------------------------------------------------------------------------ */
+  /* Load semantic models, MCP manifest, and user role                        */
+  /* ------------------------------------------------------------------------ */
 
   useEffect(() => {
-    void loadImprovedMeasures();
-    void loadContextOptions();
-    void loadMcpManifest();
-  }, [loadImprovedMeasures, loadContextOptions, loadMcpManifest]);
+    let active = true
+    setModelsLoading(true)
 
-  const filteredRecords = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return records.filter((rec) => {
-      if (onlyApproved && !rec.approved) return false;
-      if (!q) return true;
-      const syns = normalizeSynonyms(rec.synonyms).join(' ').toLowerCase();
-      return (
-        rec.name.toLowerCase().includes(q) ||
-        rec.expression.toLowerCase().includes(q) ||
-        (rec.description ?? '').toLowerCase().includes(q) ||
-        (rec.businessDefinition ?? '').toLowerCase().includes(q) ||
-        syns.includes(q)
-      );
-    });
-  }, [records, searchQuery, onlyApproved]);
+    void (async () => {
+      const [modelsOutcome, meOutcome, membersOutcome, manifestOutcome] =
+        await Promise.allSettled([
+          request<
+            | SemanticModelSummary[]
+            | {
+                data?: SemanticModelSummary[]
+                items?: SemanticModelSummary[]
+                models?: SemanticModelSummary[]
+              }
+          >(`/organizations/${encodeURIComponent(orgId)}/semantic-models`),
+          request<CurrentUser | { user?: CurrentUser }>('/auth/me'),
+          request<
+            | MemberRecord[]
+            | {
+                data?: MemberRecord[]
+                items?: MemberRecord[]
+                members?: MemberRecord[]
+              }
+          >(`/organizations/${encodeURIComponent(orgId)}/members`),
+          request<McpManifestResponse>('/measures-improved-ai/mcp/manifest'),
+        ])
 
-  const modelNameById = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const m of semanticModels) {
-      map.set(m.id, m.name);
+      if (!active) {
+        return
+      }
+
+      if (membersOutcome.status === 'fulfilled') {
+        const members = extractList<MemberRecord>(membersOutcome.value)
+        const rawMe =
+          meOutcome.status === 'fulfilled' && meOutcome.value
+            ? meOutcome.value
+            : null
+        const me: CurrentUser | null =
+          rawMe && typeof rawMe === 'object' && 'user' in rawMe && rawMe.user
+            ? rawMe.user
+            : (rawMe as CurrentUser | null)
+
+        const meId = me?.id ?? me?.sub ?? me?.userId
+        const meEmail = me?.email?.toLowerCase()
+
+        const matched = members.find((member) => {
+          const memberId = member.user?.id ?? member.userId
+          const memberEmail = (
+            member.user?.email ?? member.email
+          )?.toLowerCase()
+
+          if (meId && memberId && memberId === meId) {
+            return true
+          }
+          if (meEmail && memberEmail && memberEmail === meEmail) {
+            return true
+          }
+          return false
+        })
+
+        const resolvedRole = normalizeRole(matched?.role)
+        setRole(resolvedRole)
+        setRoleResolved(resolvedRole !== null)
+      }
+
+      if (modelsOutcome.status === 'fulfilled') {
+        const list = extractList<SemanticModelSummary>(modelsOutcome.value)
+        setModels(list)
+        if (list.length > 0) {
+          setSelectedModelId((current) => current || list[0].id)
+        }
+      }
+
+      if (manifestOutcome.status === 'fulfilled' && manifestOutcome.value) {
+        setMcpManifest(manifestOutcome.value)
+      }
+
+      setModelsLoading(false)
+    })()
+
+    return () => {
+      active = false
     }
-    return map;
-  }, [semanticModels]);
-
-  const availableMeasuresForOptimize = useMemo(() => {
-    if (!optimizeModelId) return sourceMeasures;
-    return sourceMeasures.filter((m) => m.semanticModelId === optimizeModelId);
-  }, [sourceMeasures, optimizeModelId]);
-
-  const toggleMeasureSelection = (id: string) => {
-    setSelectedMeasureIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-    );
-  };
+  }, [orgId])
 
   /* ------------------------------------------------------------------------ */
-  /* MCP & TMDL Export Actions                                                */
+  /* Load source measures for optional per-measure selection                  */
   /* ------------------------------------------------------------------------ */
 
-  const handleRunDaxAnalyzer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!analyzerExpression.trim()) {
-      setErrorMsg('Please provide a DAX expression to analyze.');
-      return;
+  const loadSourceMeasures = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ organizationId: orgId })
+      if (selectedModelId.trim()) {
+        params.set('semanticModelId', selectedModelId.trim())
+      }
+      const payload = await request<
+        MeasureSummary[] | { data?: MeasureSummary[]; items?: MeasureSummary[] }
+      >(`/measures?${params.toString()}`).catch(() => [])
+      setSourceMeasures(extractList<MeasureSummary>(payload))
+    } catch {
+      setSourceMeasures([])
     }
-    setIsAnalyzing(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
+  }, [orgId, selectedModelId])
+
+  useEffect(() => {
+    void loadSourceMeasures()
+  }, [loadSourceMeasures])
+
+  /* ------------------------------------------------------------------------ */
+  /* Load AI-improved measures                                                */
+  /* ------------------------------------------------------------------------ */
+
+  const loadImprovedMeasures = useCallback(async () => {
+    const currentRequest = ++requestId.current
+    setLoading(true)
+    setLoadError(null)
 
     try {
-      const rpcResponse = await apiRequest<{
+      const params = new URLSearchParams({ organizationId: orgId })
+      if (selectedModelId.trim()) {
+        params.set('semanticModelId', selectedModelId.trim())
+      }
+
+      const payload = await request<
+        | MeasuresImprovedAiRecord[]
+        | { data?: MeasuresImprovedAiRecord[]; items?: MeasuresImprovedAiRecord[] }
+      >(`/measures-improved-ai?${params.toString()}`)
+
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      const list = extractList<MeasuresImprovedAiRecord>(payload).map(
+        normalizeRecord,
+      )
+      setRecords([...list].sort(sortByName))
+    } catch (error) {
+      if (currentRequest !== requestId.current) {
+        return
+      }
+
+      if (isApiError(error)) {
+        if (error.status === 401) {
+          setLoadError(
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
+          )
+        } else if (error.status === 403) {
+          setLoadError(
+            t(
+              'You do not have permission to view AI-improved measures for this organization.',
+            ),
+          )
+        } else if (error.status === 404) {
+          setLoadError(t('AI-improved measures were not found.'))
+        } else {
+          setLoadError(error.message)
+        }
+      } else {
+        setLoadError(
+          t('An unexpected error occurred while loading AI-improved measures.'),
+        )
+      }
+    } finally {
+      if (currentRequest === requestId.current) {
+        setLoading(false)
+      }
+    }
+  }, [orgId, selectedModelId, t])
+
+  useEffect(() => {
+    void loadImprovedMeasures()
+
+    return () => {
+      requestId.current += 1
+    }
+  }, [loadImprovedMeasures])
+
+  /* ------------------------------------------------------------------------ */
+  /* Toast                                                                    */
+  /* ------------------------------------------------------------------------ */
+
+  useEffect(() => {
+    if (!toast) {
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setToast(null)
+    }, 4000)
+
+    return () => {
+      window.clearTimeout(timeout)
+    }
+  }, [toast])
+
+  /* ------------------------------------------------------------------------ */
+  /* Filtering and pagination                                                 */
+  /* ------------------------------------------------------------------------ */
+
+  const applyPageSize = useCallback((nextValue: number) => {
+    const sanitized = sanitizePageSize(nextValue)
+    setPageSize(sanitized)
+    setPageSizeInput(String(sanitized))
+    setPage(1)
+  }, [])
+
+  const handlePageSizeInputChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const raw = event.target.value
+    setPageSizeInput(raw)
+
+    if (raw.trim() === '') {
+      return
+    }
+
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed) && parsed >= LIMITS.minPageSize) {
+      const clamped = Math.min(LIMITS.maxPageSize, Math.floor(parsed))
+      setPageSize(clamped)
+      setPage(1)
+    }
+  }
+
+  const handlePageSizeInputBlur = () => {
+    const trimmed = pageSizeInput.trim()
+    if (!trimmed) {
+      setPageSizeInput(String(pageSize))
+      return
+    }
+    const parsed = Number(trimmed)
+    if (!Number.isFinite(parsed) || parsed < LIMITS.minPageSize) {
+      applyPageSize(DEFAULT_PAGE_SIZE)
+      return
+    }
+    applyPageSize(parsed)
+  }
+
+  useEffect(() => {
+    setPage(1)
+  }, [selectedModelId, search, approvalFilter])
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase()
+
+    return records.filter((item) => {
+      if (approvalFilter === 'approved' && !item.approved) {
+        return false
+      }
+      if (approvalFilter === 'unapproved' && item.approved) {
+        return false
+      }
+
+      if (!query) {
+        return true
+      }
+
+      return (
+        item.name.toLowerCase().includes(query) ||
+        item.expression.toLowerCase().includes(query) ||
+        (item.description ?? '').toLowerCase().includes(query) ||
+        (item.businessDefinition ?? '').toLowerCase().includes(query) ||
+        item.synonyms.some((synonym) => synonym.toLowerCase().includes(query))
+      )
+    })
+  }, [records, search, approvalFilter])
+
+  const effectivePageSize = sanitizePageSize(pageSize)
+  const totalPages = Math.max(1, Math.ceil(filtered.length / effectivePageSize))
+  const currentPage = Math.min(page, totalPages)
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages)
+    }
+  }, [page, totalPages])
+
+  const paginatedRecords = useMemo(() => {
+    const startIndex = (currentPage - 1) * effectivePageSize
+    return filtered.slice(startIndex, startIndex + effectivePageSize)
+  }, [filtered, currentPage, effectivePageSize])
+
+  const rangeStart =
+    filtered.length === 0 ? 0 : (currentPage - 1) * effectivePageSize + 1
+  const rangeEnd = Math.min(filtered.length, currentPage * effectivePageSize)
+
+  const upsertLocal = useCallback((saved: MeasuresImprovedAiRecord) => {
+    const normalized = normalizeRecord(saved)
+    setRecords((previous) =>
+      [...previous.filter((item) => item.id !== normalized.id), normalized].sort(
+        sortByName,
+      ),
+    )
+  }, [])
+
+  /* ------------------------------------------------------------------------ */
+  /* MCP Optimization, TMDL Export & Approval Actions                         */
+  /* ------------------------------------------------------------------------ */
+
+  const handleOptimizeMeasures = async () => {
+    if (optimizing) {
+      return
+    }
+
+    setOptimizing(true)
+
+    try {
+      const payload: {
+        organizationId: string
+        semanticModelId?: string
+        measureIds?: string[]
+        overwriteExisting: boolean
+      } = {
+        organizationId: orgId,
+        overwriteExisting,
+      }
+
+      if (selectedModelId.trim()) {
+        payload.semanticModelId = selectedModelId.trim()
+      }
+
+      if (selectedMeasureIds.length > 0) {
+        payload.measureIds = selectedMeasureIds
+      }
+
+      const result = await request<OptimizeMeasuresBatchResult>(
+        '/measures-improved-ai/mcp/optimize-measures',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      )
+
+      await loadImprovedMeasures()
+      setToast(
+        t(
+          'AI & MCP iterated through {{count}} measure expression(s) and updated MeasuresImprovedAi.',
+          { count: result.processedCount ?? 0 },
+        ),
+      )
+    } catch (error) {
+      setToast(
+        isApiError(error)
+          ? error.message
+          : t('Failed to optimize measures with AI & MCP.'),
+      )
+    } finally {
+      setOptimizing(false)
+    }
+  }
+
+  const handleExportMeasureTmdl = async () => {
+    if (exportingTmdl) {
+      return
+    }
+
+    setExportingTmdl(true)
+
+    try {
+      const params = new URLSearchParams({ organizationId: orgId })
+      if (selectedModelId.trim()) {
+        params.set('semanticModelId', selectedModelId.trim())
+      }
+      if (approvalFilter === 'approved') {
+        params.set('approvedOnly', 'true')
+      }
+
+      const tmdlText = await requestRawText(
+        `/measures-improved-ai/export/tmdl?${params.toString()}`,
+      )
+
+      const blob = new Blob([tmdlText], { type: 'text/plain;charset=utf-8' })
+      const url = window.URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = '_measure.tmdl'
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.URL.revokeObjectURL(url)
+
+      setToast(
+        t('Exported {{file}} with all AI-improved DAX expressions.', {
+          file: '_measure.tmdl',
+        }),
+      )
+    } catch (error) {
+      setToast(
+        isApiError(error)
+          ? error.message
+          : t('Failed to export {{file}}.', { file: '_measure.tmdl' }),
+      )
+    } finally {
+      setExportingTmdl(false)
+    }
+  }
+
+  const handleToggleApproval = async (record: MeasuresImprovedAiRecord) => {
+    if (togglingApprovalId) {
+      return
+    }
+
+    setTogglingApprovalId(record.id)
+
+    try {
+      const updated = await request<MeasuresImprovedAiRecord>(
+        `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ approved: !record.approved }),
+        },
+      )
+
+      upsertLocal(updated)
+      setToast(
+        updated.approved
+          ? t('"{{name}}" approved.', { name: updated.name })
+          : t('"{{name}}" approval revoked.', { name: updated.name }),
+      )
+    } catch (error) {
+      setToast(
+        isApiError(error)
+          ? error.message
+          : t('Failed to update measure approval status.'),
+      )
+    } finally {
+      setTogglingApprovalId(null)
+    }
+  }
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  return (
+    <main className="mx-auto max-w-5xl p-6">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold">
+            {t('AI-Improved DAX Measures')}
+          </h1>
+
+          <p className="mt-1 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
+            {t(
+              'Iterate through Measure expressions one by one with AI & MCP best practices, automatically persist improved DAX expressions in MeasuresImprovedAi, and export a complete {{file}} file.',
+              { file: '_measure.tmdl' },
+            )}
+            {mcpManifest
+              ? ` · ${mcpManifest.name} v${mcpManifest.version}`
+              : ''}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleExportMeasureTmdl()}
+            disabled={exportingTmdl}
+            className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {exportingTmdl
+              ? t('Exporting...')
+              : t('Export {{file}}', { file: '_measure.tmdl' })}
+          </button>
+
+          {canEdit && (
+            <>
+              <button
+                type="button"
+                onClick={() => setAnalyzerOpen(true)}
+                className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('Analyze DAX')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleOptimizeMeasures()}
+                disabled={optimizing}
+                className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {optimizing
+                  ? t('Optimizing...')
+                  : t('Optimize with AI')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setInitialEditorDraft(null)
+                  setEditing('new')
+                }}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('+ New measure')}
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      {/* Semantic model selector & batch options */}
+      <section
+        aria-label={t('Semantic model selection')}
+        className="mb-4 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <label className="block w-full max-w-md text-sm">
+            <span className="mb-1 block font-medium">
+              {t('Semantic Model')}
+            </span>
+
+            {models.length > 0 ? (
+              <select
+                value={selectedModelId}
+                onChange={(event) => {
+                  setSelectedModelId(event.target.value)
+                  setSelectedMeasureIds([])
+                }}
+                disabled={modelsLoading}
+                className={fieldClass}
+              >
+                <option value="">{t('All semantic models')}</option>
+                {models.map((model) => (
+                  <option key={model.id} value={model.id}>
+                    {model.name}
+                    {model.status ? ` (${model.status})` : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                value={selectedModelId}
+                onChange={(event) => {
+                  setSelectedModelId(event.target.value)
+                  setSelectedMeasureIds([])
+                }}
+                placeholder={
+                  modelsLoading
+                    ? t('Loading semantic models...')
+                    : t('Enter semantic model UUID (optional)')
+                }
+                className={`${fieldClass} font-mono`}
+              />
+            )}
+          </label>
+
+          {canEdit && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={overwriteExisting}
+                onChange={(event) => setOverwriteExisting(event.target.checked)}
+                disabled={optimizing}
+                className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700"
+              />
+              <span>{t('Overwrite existing improved expressions')}</span>
+            </label>
+          )}
+        </div>
+
+        {canEdit && sourceMeasures.length > 0 && (
+          <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
+              <span>
+                {t(
+                  'Source measures to process one by one (leave unselected to process all):',
+                )}
+              </span>
+              {selectedMeasureIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMeasureIds([])}
+                  className="underline hover:text-neutral-800 dark:hover:text-neutral-200"
+                >
+                  {t('Clear selection ({{count}})', {
+                    count: selectedMeasureIds.length,
+                  })}
+                </button>
+              )}
+            </div>
+            <div className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+              {sourceMeasures.map((m) => {
+                const checked = selectedMeasureIds.includes(m.id)
+                return (
+                  <label
+                    key={m.id}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded border border-neutral-200 px-2.5 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-800 dark:hover:bg-neutral-900"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setSelectedMeasureIds((prev) =>
+                          prev.includes(m.id)
+                            ? prev.filter((id) => id !== m.id)
+                            : [...prev, m.id],
+                        )
+                      }
+                      disabled={optimizing}
+                      className="h-3.5 w-3.5 rounded border-neutral-300 dark:border-neutral-700"
+                    />
+                    <span>{m.name}</span>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Search, approval filter & numeric per-page */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-1 flex-wrap items-center gap-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder={t(
+              'Search measures, DAX expressions, definitions or synonyms...',
+            )}
+            aria-label={t('Search improved measures')}
+            className="w-full max-w-md rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700"
+          />
+
+          <div
+            className="flex gap-1.5"
+            role="group"
+            aria-label={t('Approval filter')}
+          >
+            {(
+              [
+                ['all', 'All'],
+                ['approved', 'Approved'],
+                ['unapproved', 'Unapproved'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setApprovalFilter(value)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  approvalFilter === value
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                    : 'border border-neutral-300 hover:border-primary hover:bg-primary hover:text-primary-foreground dark:border-neutral-700'
+                }`}
+              >
+                {t(label)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {!loading && !loadError && (
+          <div className="flex flex-wrap items-center gap-3 text-sm text-neutral-500">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <label htmlFor="improved-measures-per-page" className="font-medium">
+                {t('Per page:')}
+              </label>
+              <input
+                id="improved-measures-per-page"
+                type="number"
+                inputMode="numeric"
+                min={LIMITS.minPageSize}
+                max={LIMITS.maxPageSize}
+                step={1}
+                aria-label={t('Improved measures per page')}
+                value={pageSizeInput}
+                onChange={handlePageSizeInputChange}
+                onBlur={handlePageSizeInputBlur}
+                className="w-20 rounded-md border border-neutral-300 bg-transparent px-2 py-1 font-mono text-xs text-neutral-800 focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:text-neutral-200"
+              />
+
+              <div
+                className="flex items-center gap-1"
+                aria-label={t('Quick page sizes')}
+              >
+                {PAGE_SIZE_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => applyPageSize(preset)}
+                    className={`rounded border px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
+                      effectivePageSize === preset
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-neutral-300 text-neutral-600 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-400 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <span>
+              {filtered.length === 0
+                ? t('0 of {{total}} {{label}}', {
+                    total: records.length,
+                    label: records.length === 1 ? t('measure') : t('measures'),
+                  })
+                : t('{{start}}–{{end}} of {{filtered}} ({{total}} total)', {
+                    start: rangeStart,
+                    end: rangeEnd,
+                    filtered: filtered.length,
+                    total: records.length,
+                  })}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {loading && (
+        <p className="py-12 text-center text-sm text-neutral-500">
+          {t('Loading AI-improved measures...')}
+        </p>
+      )}
+
+      {!loading && loadError && (
+        <div
+          role="alert"
+          className="rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
+        >
+          <p>{loadError}</p>
+
+          <button
+            type="button"
+            onClick={() => void loadImprovedMeasures()}
+            className="mt-2 font-medium underline"
+          >
+            {t('Try again')}
+          </button>
+        </div>
+      )}
+
+      {!loading && !loadError && records.length === 0 && (
+        <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
+          <p className="font-medium">{t('No AI-improved measures yet')}</p>
+
+          <p className="mt-1 text-sm text-neutral-500">
+            {t(
+              'Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.',
+            )}
+          </p>
+
+          {canEdit && (
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleOptimizeMeasures()}
+                disabled={optimizing}
+                className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {optimizing ? t('Optimizing...') : t('Optimize with AI')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setInitialEditorDraft(null)
+                  setEditing('new')
+                }}
+                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t('+ New measure')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!loading && !loadError && records.length > 0 && filtered.length === 0 && (
+        <p className="py-12 text-center text-sm text-neutral-500">
+          {t('No measures match your current filter.')}
+        </p>
+      )}
+
+      {!loading && !loadError && paginatedRecords.length > 0 && (
+        <>
+          <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
+            {paginatedRecords.map((item) => (
+              <li
+                key={item.id}
+                className="flex items-start justify-between gap-4 p-4"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-medium">{item.name}</h2>
+
+                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      +{item.improvementPercentage ?? 0}%
+                    </span>
+
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                        item.approved
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                      }`}
+                    >
+                      {item.approved ? t('Approved') : t('Unapproved')}
+                    </span>
+                  </div>
+
+                  <pre className="mt-2 overflow-x-auto rounded-md bg-neutral-100 p-2.5 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+                    {item.expression}
+                  </pre>
+
+                  {item.businessDefinition && (
+                    <p className="mt-2 whitespace-pre-line text-sm text-neutral-700 dark:text-neutral-300">
+                      {item.businessDefinition}
+                    </p>
+                  )}
+
+                  {item.description &&
+                    item.description !== item.businessDefinition && (
+                      <p className="mt-1 whitespace-pre-line text-xs text-neutral-500 dark:text-neutral-400">
+                        {item.description}
+                      </p>
+                    )}
+
+                  {item.synonyms.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {item.synonyms.map((synonym) => (
+                        <span
+                          key={synonym}
+                          className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+                        >
+                          {synonym}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  {item.improvementComparison && (
+                    <button
+                      type="button"
+                      onClick={() => setInspectingDiff(item)}
+                      className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                    >
+                      {t('Diff')}
+                    </button>
+                  )}
+
+                  {canApprove && (
+                    <button
+                      type="button"
+                      disabled={togglingApprovalId === item.id}
+                      onClick={() => void handleToggleApproval(item)}
+                      className={`rounded-md border px-3 py-1 text-sm disabled:opacity-50 ${
+                        item.approved
+                          ? 'border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-900 dark:text-amber-300 dark:hover:bg-amber-950'
+                          : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                      }`}
+                    >
+                      {togglingApprovalId === item.id
+                        ? t('Updating...')
+                        : item.approved
+                          ? t('Revoke')
+                          : t('Approve')}
+                    </button>
+                  )}
+
+                  {canEdit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInitialEditorDraft(null)
+                        setEditing(item)
+                      }}
+                      className="rounded-md border border-neutral-300 px-3 py-1 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                    >
+                      {t('Edit')}
+                    </button>
+                  )}
+
+                  {canDelete && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(item)}
+                      className="rounded-md border border-red-300 px-3 py-1 text-sm text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950"
+                    >
+                      {t('Delete')}
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* Pagination controls */}
+          <nav
+            aria-label={t('Measures pagination')}
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm"
+          >
+            <p className="text-xs text-neutral-500">
+              {t('Page')} <strong>{currentPage}</strong> {t('of')}{' '}
+              <strong>{totalPages}</strong>{' '}
+              {t('({{size}} per page · {{count}} {{label}})', {
+                size: effectivePageSize,
+                count: filtered.length,
+                label:
+                  filtered.length === 1
+                    ? t('matching measure')
+                    : t('matching measures'),
+              })}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setPage(1)}
+                disabled={currentPage <= 1}
+                aria-label={t('First page')}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('First')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                aria-label={t('Previous page')}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('Previous')}
+              </button>
+
+              {getPageNumbers(currentPage, totalPages).map((entry, index) =>
+                entry === 'ellipsis' ? (
+                  <span
+                    key={`ellipsis-${index}`}
+                    className="px-2 py-1 text-xs text-neutral-400"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={entry}
+                    type="button"
+                    onClick={() => setPage(entry)}
+                    aria-current={entry === currentPage ? 'page' : undefined}
+                    className={`rounded-md px-3 py-1 text-xs font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                      entry === currentPage
+                        ? 'bg-primary text-primary-foreground hover:bg-primary/90'
+                        : 'border border-neutral-300 hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800'
+                    }`}
+                  >
+                    {entry}
+                  </button>
+                ),
+              )}
+
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                aria-label={t('Next page')}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('Next')}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPage(totalPages)}
+                disabled={currentPage >= totalPages}
+                aria-label={t('Last page')}
+                className="rounded-md border border-neutral-300 px-2.5 py-1 text-xs font-medium hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-neutral-700 dark:hover:bg-neutral-800"
+              >
+                {t('Last')}
+              </button>
+            </div>
+          </nav>
+        </>
+      )}
+
+      {editing && (
+        <ImprovedMeasureDialog
+          orgId={orgId}
+          defaultModelId={selectedModelId || models[0]?.id || ''}
+          models={models}
+          record={editing === 'new' ? null : editing}
+          draft={editing === 'new' ? initialEditorDraft : null}
+          onClose={() => {
+            setEditing(null)
+            setInitialEditorDraft(null)
+          }}
+          onSaved={(saved, created) => {
+            upsertLocal(saved)
+            setEditing(null)
+            setInitialEditorDraft(null)
+            setToast(
+              created
+                ? t('"{{name}}" created successfully.', { name: saved.name })
+                : t('"{{name}}" updated successfully.', { name: saved.name }),
+            )
+          }}
+        />
+      )}
+
+      {analyzerOpen && (
+        <DaxAnalyzerDialog
+          defaultModelId={selectedModelId || models[0]?.id || ''}
+          onClose={() => setAnalyzerOpen(false)}
+          onUseInNewMeasure={(draft) => {
+            setAnalyzerOpen(false)
+            setInitialEditorDraft(draft)
+            setEditing('new')
+          }}
+        />
+      )}
+
+      {inspectingDiff && (
+        <Modal
+          title={t('DAX Comparison — {{name}} (+{{gain}}%)', {
+            name: inspectingDiff.name,
+            gain: inspectingDiff.improvementPercentage ?? 0,
+          })}
+          onClose={() => setInspectingDiff(null)}
+        >
+          <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-neutral-100 p-3 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+            {inspectingDiff.improvementComparison}
+          </pre>
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+          <div className="mt-5 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setInspectingDiff(null)}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              {t('Close')}
+            </button>
+          </div>
+        </Modal>
+      )}
+
+      {deleting && (
+        <DeleteImprovedMeasureDialog
+          record={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setRecords((previous) =>
+              previous.filter((item) => item.id !== deleting.id),
+            )
+            setToast(
+              t('"{{name}}" deleted successfully.', { name: deleting.name }),
+            )
+            setDeleting(null)
+          }}
+        />
+      )}
+
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-6 right-6 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white shadow-lg dark:bg-neutral-100 dark:text-neutral-900"
+        >
+          {toast}
+        </div>
+      )}
+    </main>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Modal                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function Modal({
+  title,
+  onClose,
+  disabled = false,
+  children,
+}: {
+  title: string
+  onClose: () => void
+  disabled?: boolean
+  children: ReactNode
+}) {
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !disabled) {
+        onClose()
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [onClose, disabled])
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !disabled) {
+          onClose()
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl dark:bg-neutral-900"
+      >
+        <h2 className="mb-4 text-lg font-semibold">{title}</h2>
+
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* MCP DAX Analyzer dialog                                                    */
+/* -------------------------------------------------------------------------- */
+
+function DaxAnalyzerDialog({
+  defaultModelId,
+  onClose,
+  onUseInNewMeasure,
+}: {
+  defaultModelId: string
+  onClose: () => void
+  onUseInNewMeasure: (draft: Partial<FormState>) => void
+}) {
+  const { t } = useTranslation()
+
+  const [name, setName] = useState('Gross Margin %')
+  const [expression, setExpression] = useState(
+    'Sales[GrossProfit] / Sales[TotalRevenue]',
+  )
+  const [analyzing, setAnalyzing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [result, setResult] = useState<DaxAnalysisResult | null>(null)
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (analyzing) {
+      return
+    }
+
+    if (!expression.trim()) {
+      setError(t('Expression is required.'))
+      return
+    }
+
+    setAnalyzing(true)
+    setError(null)
+
+    try {
+      const rpc = await request<{
         result?: {
-          content?: Array<{ type?: string; text?: string }>;
-        };
-        error?: { message?: string };
-      }>('/api/v1/measures-improved-ai/mcp/rpc', {
+          content?: Array<{ type?: string; text?: string }>
+        }
+        error?: { message?: string }
+      }>('/measures-improved-ai/mcp/rpc', {
         method: 'POST',
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -414,1750 +1959,734 @@ export function MeasuresImprovedAiPage() {
           params: {
             name: 'analyze_dax_measure',
             arguments: {
-              name: analyzerName.trim() || 'Measure',
-              expression: analyzerExpression,
+              name: name.trim() || 'Measure',
+              expression,
             },
           },
         }),
-      });
+      })
 
-      if (rpcResponse.error?.message) {
-        throw new Error(rpcResponse.error.message);
+      if (rpc.error?.message) {
+        throw new Error(rpc.error.message)
       }
 
-      const rawText = rpcResponse.result?.content?.[0]?.text;
+      const rawText = rpc.result?.content?.[0]?.text
       if (!rawText) {
-        throw new Error('MCP tool returned an empty response.');
+        throw new Error(t('MCP tool returned an empty response.'))
       }
 
-      const parsed = JSON.parse(rawText) as DaxAnalysisResult;
-      setAnalysisResult(parsed);
+      const parsed = JSON.parse(rawText) as DaxAnalysisResult
+      setResult(parsed)
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to analyze DAX measure.',
-      );
-    } finally {
-      setIsAnalyzing(false);
-    }
-  };
-
-  const handleApplyAnalysisToForm = () => {
-    if (!analysisResult) return;
-    setEditingRecord(null);
-    setFormName(analysisResult.measureName);
-    setFormSemanticModelId(
-      selectedModelFilter || optimizeModelId || semanticModels[0]?.id || '',
-    );
-    setFormSourceMeasureId('');
-    setFormExpression(analysisResult.improvedExpression);
-    setFormDescription(analysisResult.improvementsSummaryDescription);
-    setFormBusinessDefinition('');
-    setFormSynonyms('');
-    setFormImprovementComparison(analysisResult.improvementComparison);
-    setFormImprovementPercentage(analysisResult.improvementPercentage);
-    setFormApproved(false);
-    setIsEditorOpen(true);
-  };
-
-  const handleOptimizeMeasuresWithMcp = async () => {
-    setIsOptimizing(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    setLastBatchResult(null);
-
-    try {
-      const payload: {
-        organizationId: string;
-        semanticModelId?: string;
-        measureIds?: string[];
-        overwriteExisting: boolean;
-      } = {
-        organizationId: orgId,
-        overwriteExisting,
-      };
-      if (optimizeModelId) {
-        payload.semanticModelId = optimizeModelId;
-      }
-      if (selectedMeasureIds.length > 0) {
-        payload.measureIds = selectedMeasureIds;
-      }
-
-      const result = await apiRequest<OptimizeMeasuresResponse>(
-        '/api/v1/measures-improved-ai/mcp/optimize-measures',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        },
-      );
-
-      setLastBatchResult(result);
-      setSuccessMsg(
-        `MCP DAX optimizer iterated through ${result.processedCount} measure expression(s) one by one and saved the AI-improved DAX expressions into MeasuresImprovedAi.`,
-      );
-      await loadImprovedMeasures();
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
+      setError(
+        isApiError(err)
           ? err.message
-          : 'Failed to optimize measures via MCP.',
-      );
+          : err instanceof Error
+            ? err.message
+            : t('Failed to analyze DAX measure.'),
+      )
     } finally {
-      setIsOptimizing(false);
+      setAnalyzing(false)
     }
-  };
+  }
 
-  const handleExportMeasureTmdl = async () => {
-    setIsExportingTmdl(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
+  return (
+    <Modal
+      title={t('Analyze DAX with MCP')}
+      onClose={onClose}
+      disabled={analyzing}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">{t('Name')}</span>
+          <input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            maxLength={LIMITS.name}
+            placeholder={t('e.g. Gross Margin %')}
+            className={fieldClass}
+          />
+        </label>
+
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            {t('Expression (DAX)')}
+          </span>
+          <textarea
+            value={expression}
+            onChange={(event) => setExpression(event.target.value)}
+            rows={4}
+            required
+            className={`${fieldClass} font-mono`}
+          />
+        </label>
+
+        {error && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        )}
+
+        {result && (
+          <div className="space-y-3 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800">
+            <div className="flex items-center justify-between text-xs font-medium">
+              <span>{t('Recommended DAX')}</span>
+              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                +{result.improvementPercentage}%
+              </span>
+            </div>
+
+            <pre className="overflow-x-auto rounded-md bg-neutral-100 p-2.5 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
+              {result.improvedExpression}
+            </pre>
+
+            {result.findings?.length > 0 && (
+              <div className="space-y-1.5">
+                {result.findings.map((finding, idx) => (
+                  <div
+                    key={`${finding.ruleId}-${idx}`}
+                    className="rounded border border-neutral-200 p-2 text-xs dark:border-neutral-800"
+                  >
+                    <span
+                      className={`mr-1.5 rounded px-1.5 py-0.5 text-[11px] font-semibold ${severityClasses(
+                        finding.severity,
+                      )}`}
+                    >
+                      {finding.severity}
+                    </span>
+                    <strong>{finding.title}</strong> (+
+                    {finding.performanceImpactPoints}%): {finding.detail}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={analyzing}
+            className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+          >
+            {t('Cancel')}
+          </button>
+
+          {result && (
+            <button
+              type="button"
+              onClick={() =>
+                onUseInNewMeasure({
+                  name: result.measureName,
+                  semanticModelId: defaultModelId,
+                  expression: result.improvedExpression,
+                  description: result.improvementsSummaryDescription,
+                  improvementComparison: result.improvementComparison,
+                  improvementPercentage: String(result.improvementPercentage),
+                })
+              }
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              {t('Use improved DAX')}
+            </button>
+          )}
+
+          <button
+            type="submit"
+            disabled={analyzing}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {analyzing ? t('Analyzing...') : t('Analyze DAX')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Create and edit dialog                                                     */
+/* -------------------------------------------------------------------------- */
+
+function ImprovedMeasureDialog({
+  orgId,
+  defaultModelId,
+  models,
+  record,
+  draft,
+  onClose,
+  onSaved,
+}: {
+  orgId: string
+  defaultModelId: string
+  models: SemanticModelSummary[]
+  record: MeasuresImprovedAiRecord | null
+  draft: Partial<FormState> | null
+  onClose: () => void
+  onSaved: (saved: MeasuresImprovedAiRecord, created: boolean) => void
+}) {
+  const { t } = useTranslation()
+
+  const [form, setForm] = useState<FormState>(() => {
+    if (record) {
+      return {
+        name: record.name,
+        semanticModelId: record.semanticModelId,
+        sourceMeasureId: record.sourceMeasureId ?? '',
+        expression: record.expression,
+        businessDefinition: record.businessDefinition ?? '',
+        description: record.description ?? '',
+        synonyms: record.synonyms.join(', '),
+        improvementComparison: record.improvementComparison ?? '',
+        improvementPercentage: String(record.improvementPercentage ?? 0),
+        approved: Boolean(record.approved),
+      }
+    }
+
+    return {
+      ...EMPTY_FORM,
+      semanticModelId: draft?.semanticModelId ?? defaultModelId,
+      name: draft?.name ?? '',
+      sourceMeasureId: draft?.sourceMeasureId ?? '',
+      expression: draft?.expression ?? '',
+      businessDefinition: draft?.businessDefinition ?? '',
+      description: draft?.description ?? '',
+      synonyms: draft?.synonyms ?? '',
+      improvementComparison: draft?.improvementComparison ?? '',
+      improvementPercentage: draft?.improvementPercentage ?? '0',
+      approved: draft?.approved ?? false,
+    }
+  })
+
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const firstField = useRef<HTMLInputElement>(null)
+  const isMounted = useRef(true)
+
+  useEffect(() => {
+    isMounted.current = true
+    firstField.current?.focus()
+
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  const synonyms = useMemo(
+    () => parseSynonyms(form.synonyms),
+    [form.synonyms],
+  )
+
+  const fieldClass =
+    'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    if (saving) {
+      return
+    }
+
+    const name = form.name.trim()
+    const semanticModelId = form.semanticModelId.trim()
+    const sourceMeasureId = form.sourceMeasureId.trim()
+    const expression = form.expression.trim()
+    const businessDefinition = form.businessDefinition.trim()
+    const description = form.description.trim()
+    const improvementComparison = form.improvementComparison.trim()
+    const parsedGain = Number(form.improvementPercentage)
+    const improvementPercentage = Number.isFinite(parsedGain)
+      ? Math.min(100, Math.max(0, parsedGain))
+      : 0
+
+    if (!name) {
+      setError(t('Measure name is required.'))
+      return
+    }
+
+    if (!record && !semanticModelId) {
+      setError(t('Semantic model ID is required.'))
+      return
+    }
+
+    if (!expression) {
+      setError(t('Expression is required.'))
+      return
+    }
+
+    if (name.length > LIMITS.name) {
+      setError(
+        t('Measure name must be at most {{max}} characters.', {
+          max: LIMITS.name,
+        }),
+      )
+      return
+    }
+
+    if (description.length > LIMITS.description) {
+      setError(
+        t('Description must be at most {{max}} characters.', {
+          max: LIMITS.description,
+        }),
+      )
+      return
+    }
+
+    if (businessDefinition.length > LIMITS.businessDefinition) {
+      setError(
+        t('Business definition must be at most {{max}} characters.', {
+          max: LIMITS.businessDefinition,
+        }),
+      )
+      return
+    }
+
+    if (synonyms.length > LIMITS.synonyms) {
+      setError(
+        t('A maximum of {{max}} synonyms is allowed.', {
+          max: LIMITS.synonyms,
+        }),
+      )
+      return
+    }
+
+    setSaving(true)
+    setError(null)
 
     try {
-      const params = new URLSearchParams({ organizationId: orgId });
-      if (selectedModelFilter) {
-        params.set('semanticModelId', selectedModelFilter);
-      }
-      if (onlyApproved) {
-        params.set('approvedOnly', 'true');
-      }
-
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/measures-improved-ai/export/tmdl?${params.toString()}`,
-        {
-          method: 'GET',
-          headers: buildAuthHeaders(),
-          credentials: 'include',
-        },
-      );
-
-      if (!response.ok) {
-        const text = await response.text().catch(() => '');
-        throw new Error(
-          text || `Failed to export _measure.tmdl (status ${response.status}).`,
-        );
-      }
-
-      const tmdlContent = await response.text();
-      const blob = new Blob([tmdlContent], {
-        type: 'text/plain;charset=utf-8',
-      });
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = '_measure.tmdl';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-
-      setSuccessMsg(
-        'Exported complete _measure.tmdl containing all AI-improved DAX expressions.',
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to export _measure.tmdl.',
-      );
-    } finally {
-      setIsExportingTmdl(false);
-    }
-  };
-
-  /* ------------------------------------------------------------------------ */
-  /* CRUD Actions                                                             */
-  /* ------------------------------------------------------------------------ */
-
-  const openCreateModal = () => {
-    setEditingRecord(null);
-    setFormName('');
-    setFormSemanticModelId(selectedModelFilter || semanticModels[0]?.id || '');
-    setFormSourceMeasureId('');
-    setFormExpression('');
-    setFormDescription('');
-    setFormBusinessDefinition('');
-    setFormSynonyms('');
-    setFormImprovementComparison('');
-    setFormImprovementPercentage(0);
-    setFormApproved(false);
-    setIsEditorOpen(true);
-  };
-
-  const openEditModal = (record: MeasuresImprovedAiRecord) => {
-    setEditingRecord(record);
-    setFormName(record.name);
-    setFormSemanticModelId(record.semanticModelId);
-    setFormSourceMeasureId(record.sourceMeasureId ?? '');
-    setFormExpression(record.expression);
-    setFormDescription(record.description ?? '');
-    setFormBusinessDefinition(record.businessDefinition ?? '');
-    setFormSynonyms(normalizeSynonyms(record.synonyms).join(', '));
-    setFormImprovementComparison(record.improvementComparison ?? '');
-    setFormImprovementPercentage(record.improvementPercentage ?? 0);
-    setFormApproved(Boolean(record.approved));
-    setIsEditorOpen(true);
-  };
-
-  const handleSaveRecord = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim() || !formExpression.trim()) {
-      setErrorMsg('Measure name and DAX expression are required.');
-      return;
-    }
-    if (!editingRecord && !formSemanticModelId.trim()) {
-      setErrorMsg('Semantic Model ID is required when creating a record.');
-      return;
-    }
-
-    setIsSaving(true);
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
-    const parsedSynonyms = formSynonyms
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    try {
-      if (editingRecord) {
-        await apiRequest<MeasuresImprovedAiRecord>(
-          `/api/v1/measures-improved-ai/${encodeURIComponent(editingRecord.id)}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({
-              name: formName.trim(),
-              expression: formExpression,
-              description: formDescription.trim() || null,
-              businessDefinition: formBusinessDefinition.trim() || null,
-              synonyms: parsedSynonyms,
-              improvementComparison: formImprovementComparison || null,
-              improvementPercentage: Number(formImprovementPercentage) || 0,
-              approved: formApproved,
-            }),
-          },
-        );
-        setSuccessMsg(`Updated "${formName.trim()}".`);
-      } else {
-        await apiRequest<MeasuresImprovedAiRecord>(
-          '/api/v1/measures-improved-ai',
-          {
+      const saved = record
+        ? await request<MeasuresImprovedAiRecord>(
+            `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+            {
+              method: 'PATCH',
+              body: JSON.stringify({
+                name,
+                expression,
+                businessDefinition: businessDefinition || null,
+                description: description || null,
+                synonyms,
+                improvementComparison: improvementComparison || null,
+                improvementPercentage,
+                approved: form.approved,
+              }),
+            },
+          )
+        : await request<MeasuresImprovedAiRecord>('/measures-improved-ai', {
             method: 'POST',
             body: JSON.stringify({
               organizationId: orgId,
-              semanticModelId: formSemanticModelId.trim(),
-              sourceMeasureId: formSourceMeasureId.trim() || null,
-              name: formName.trim(),
-              expression: formExpression,
-              description: formDescription.trim() || null,
-              businessDefinition: formBusinessDefinition.trim() || null,
-              synonyms: parsedSynonyms,
-              improvementComparison: formImprovementComparison || null,
-              improvementPercentage: Number(formImprovementPercentage) || 0,
-              approved: formApproved,
+              semanticModelId,
+              sourceMeasureId: sourceMeasureId || undefined,
+              name,
+              expression,
+              businessDefinition: businessDefinition || undefined,
+              description: description || undefined,
+              synonyms,
+              improvementComparison: improvementComparison || undefined,
+              improvementPercentage,
+              approved: form.approved,
             }),
-          },
-        );
-        setSuccessMsg(`Created "${formName.trim()}".`);
+          })
+
+      if (!isMounted.current) {
+        return
       }
 
-      setIsEditorOpen(false);
-      setEditingRecord(null);
-      await loadImprovedMeasures();
+      onSaved(saved, !record)
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to save improved measure.',
-      );
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleToggleApproved = async (record: MeasuresImprovedAiRecord) => {
-    setErrorMsg(null);
-    try {
-      await apiRequest<MeasuresImprovedAiRecord>(
-        `/api/v1/measures-improved-ai/${encodeURIComponent(record.id)}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({ approved: !record.approved }),
-        },
-      );
-      setRecords((prev) =>
-        prev.map((item) =>
-          item.id === record.id ? { ...item, approved: !item.approved } : item,
-        ),
-      );
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Failed to update approval status.',
-      );
-    }
-  };
-
-  const handleDeleteRecord = async (record: MeasuresImprovedAiRecord) => {
-    if (
-      typeof window !== 'undefined' &&
-      !window.confirm(`Delete improved measure "${record.name}"?`)
-    ) {
-      return;
-    }
-
-    setErrorMsg(null);
-    setSuccessMsg(null);
-    try {
-      await apiRequest<void>(
-        `/api/v1/measures-improved-ai/${encodeURIComponent(record.id)}`,
-        { method: 'DELETE' },
-      );
-      if (inspectedRecord?.id === record.id) {
-        setInspectedRecord(null);
+      if (!isMounted.current) {
+        return
       }
-      setSuccessMsg(`Deleted "${record.name}".`);
-      await loadImprovedMeasures();
-    } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Failed to delete record.',
-      );
+
+      if (isApiError(err)) {
+        if (err.status === 401) {
+          setError(
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
+          )
+        } else if (err.status === 403) {
+          setError(t('You do not have permission to modify measures.'))
+        } else {
+          setError(err.message)
+        }
+      } else {
+        setError(t('An unexpected error occurred while saving the measure.'))
+      }
+
+      setSaving(false)
     }
-  };
-
-  /* ------------------------------------------------------------------------ */
-  /* Render                                                                   */
-  /* ------------------------------------------------------------------------ */
-
-  const averageImprovement = useMemo(() => {
-    if (filteredRecords.length === 0) return 0;
-    const total = filteredRecords.reduce(
-      (acc, r) => acc + (Number(r.improvementPercentage) || 0),
-      0,
-    );
-    return Math.round((total / filteredRecords.length) * 10) / 10;
-  }, [filteredRecords]);
-
-  const approvedCount = useMemo(
-    () => filteredRecords.filter((r) => r.approved).length,
-    [filteredRecords],
-  );
+  }
 
   return (
-    <div style={{ padding: '24px', maxWidth: '1400px', margin: '0 auto' }}>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: '12px',
-          marginBottom: '20px',
-        }}
-      >
-        <div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700 }}>
-            DAX Measures Improved by AI & MCP
-          </h1>
-          <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '14px' }}>
-            Organization ID: <code>{orgId}</code>
-            {mcpManifest
-              ? ` • MCP Server: ${mcpManifest.name} v${mcpManifest.version} (${mcpManifest.tools.length} tools)`
-              : ''}
-          </p>
-        </div>
+    <Modal
+      title={record ? t('Edit improved measure') : t('New improved measure')}
+      onClose={onClose}
+      disabled={saving}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">{t('Name')}</span>
+          <input
+            ref={firstField}
+            value={form.name}
+            onChange={(event) =>
+              setForm((previous) => ({ ...previous, name: event.target.value }))
+            }
+            maxLength={LIMITS.name}
+            placeholder={t('e.g. Total Net Sales')}
+            required
+            className={fieldClass}
+          />
+        </label>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => void handleExportMeasureTmdl()}
-            disabled={isExportingTmdl}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '6px',
-              border: '1px solid #0f766e',
-              backgroundColor: '#f0fdfa',
-              color: '#0f766e',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
-            {isExportingTmdl
-              ? 'Exporting _measure.tmdl...'
-              : 'Export _measure.tmdl'}
-          </button>
-          <button
-            type="button"
-            onClick={() => void loadImprovedMeasures()}
-            disabled={isLoading}
-            style={{
-              padding: '8px 14px',
-              borderRadius: '6px',
-              border: '1px solid #cbd5e1',
-              backgroundColor: '#ffffff',
-              cursor: 'pointer',
-              fontWeight: 500,
-            }}
-          >
-            {isLoading ? 'Refreshing...' : 'Refresh'}
-          </button>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '6px',
-              border: 'none',
-              backgroundColor: '#0f172a',
-              color: '#ffffff',
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
-            + New Improved Measure
-          </button>
-        </div>
-      </div>
+        {!record && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">
+                {t('Semantic Model')}
+              </span>
+              {models.length > 0 ? (
+                <select
+                  value={form.semanticModelId}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      semanticModelId: event.target.value,
+                    }))
+                  }
+                  required
+                  className={fieldClass}
+                >
+                  <option value="">{t('Select a semantic model')}</option>
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  value={form.semanticModelId}
+                  onChange={(event) =>
+                    setForm((previous) => ({
+                      ...previous,
+                      semanticModelId: event.target.value,
+                    }))
+                  }
+                  placeholder={t('Semantic model UUID')}
+                  required
+                  className={`${fieldClass} font-mono`}
+                />
+              )}
+            </label>
 
-      {/* Feedback Banners */}
-      {errorMsg && (
-        <div
-          role="alert"
-          style={{
-            padding: '12px 16px',
-            borderRadius: '8px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#991b1b',
-            marginBottom: '16px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <span>{errorMsg}</span>
-          <button
-            type="button"
-            onClick={() => setErrorMsg(null)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'inherit',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {successMsg && (
-        <div
-          role="status"
-          style={{
-            padding: '12px 16px',
-            borderRadius: '8px',
-            backgroundColor: '#f0fdf4',
-            border: '1px solid #bbf7d0',
-            color: '#166534',
-            marginBottom: '16px',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-          }}
-        >
-          <span>{successMsg}</span>
-          <button
-            type="button"
-            onClick={() => setSuccessMsg(null)}
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: 'inherit',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* Summary KPI Row */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '12px',
-          marginBottom: '20px',
-        }}
-      >
-        <div
-          style={{
-            padding: '14px 16px',
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            backgroundColor: '#ffffff',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#64748b' }}>
-            Improved Measures
-          </div>
-          <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '4px' }}>
-            {filteredRecords.length}
-          </div>
-        </div>
-        <div
-          style={{
-            padding: '14px 16px',
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            backgroundColor: '#ffffff',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#64748b' }}>
-            Average Improvement Gain
-          </div>
-          <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '4px' }}>
-            +{averageImprovement}%
-          </div>
-        </div>
-        <div
-          style={{
-            padding: '14px 16px',
-            borderRadius: '8px',
-            border: '1px solid #e2e8f0',
-            backgroundColor: '#ffffff',
-          }}
-        >
-          <div style={{ fontSize: '12px', color: '#64748b' }}>
-            Approved Measures
-          </div>
-          <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '4px' }}>
-            {approvedCount} / {filteredRecords.length}
-          </div>
-        </div>
-      </div>
-
-      {/* MCP Batch Optimizer & Live DAX Analyzer Panels */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))',
-          gap: '16px',
-          marginBottom: '24px',
-        }}
-      >
-        {/* Batch Optimizer Card */}
-        <section
-          style={{
-            padding: '18px',
-            borderRadius: '10px',
-            border: '1px solid #e2e8f0',
-            backgroundColor: '#f8fafc',
-          }}
-        >
-          <h2 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 600 }}>
-            MCP Batch Measure Optimizer
-          </h2>
-          <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#475569' }}>
-            Iterates through every Measure record expression one by one,
-            applies AI & DAX best-practice improvements, and automatically
-            writes all improved DAX expressions into MeasuresImprovedAi.
-          </p>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr auto',
-              gap: '10px',
-              alignItems: 'center',
-              marginBottom: '12px',
-            }}
-          >
-            <div>
-              <label
-                htmlFor="mcp-model-select"
-                style={{
-                  display: 'block',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  marginBottom: '4px',
-                }}
-              >
-                Semantic Model Scope (optional)
-              </label>
-              <select
-                id="mcp-model-select"
-                value={optimizeModelId}
-                onChange={(e) => {
-                  setOptimizeModelId(e.target.value);
-                  setSelectedMeasureIds([]);
-                }}
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                }}
-              >
-                <option value="">All Semantic Models in Organization</option>
-                {semanticModels.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <label
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontSize: '13px',
-                marginTop: '18px',
-                cursor: 'pointer',
-              }}
-            >
+            <label className="block text-sm">
+              <span className="mb-1 block font-medium">
+                {t('Source Measure ID (optional)')}
+              </span>
               <input
-                type="checkbox"
-                checked={overwriteExisting}
-                onChange={(e) => setOverwriteExisting(e.target.checked)}
+                value={form.sourceMeasureId}
+                onChange={(event) =>
+                  setForm((previous) => ({
+                    ...previous,
+                    sourceMeasureId: event.target.value,
+                  }))
+                }
+                placeholder={t('Source measure UUID')}
+                className={`${fieldClass} font-mono`}
               />
-              Overwrite existing
             </label>
           </div>
+        )}
 
-          {availableMeasuresForOptimize.length > 0 && (
-            <div style={{ marginBottom: '12px' }}>
-              <div
-                style={{
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  marginBottom: '6px',
-                }}
-              >
-                Select Specific Measures (leave empty to process all):
-              </div>
-              <div
-                style={{
-                  maxHeight: '110px',
-                  overflowY: 'auto',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '6px',
-                  padding: '8px',
-                  backgroundColor: '#ffffff',
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '8px',
-                }}
-              >
-                {availableMeasuresForOptimize.map((m) => {
-                  const checked = selectedMeasureIds.includes(m.id);
-                  return (
-                    <label
-                      key={m.id}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '5px',
-                        fontSize: '12px',
-                        padding: '3px 8px',
-                        borderRadius: '4px',
-                        backgroundColor: checked ? '#e0f2fe' : '#f1f5f9',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleMeasureSelection(m.id)}
-                      />
-                      {m.name}
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            {t('Expression (DAX)')}
+          </span>
+          <textarea
+            value={form.expression}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                expression: event.target.value,
+              }))
+            }
+            rows={4}
+            placeholder={t('e.g. DIVIDE(SUM(Sales[NetAmount]), SUM(Sales[Qty]), 0)')}
+            required
+            className={`${fieldClass} font-mono`}
+          />
+        </label>
 
-          <button
-            type="button"
-            onClick={() => void handleOptimizeMeasuresWithMcp()}
-            disabled={isOptimizing}
-            style={{
-              padding: '9px 16px',
-              borderRadius: '6px',
-              border: 'none',
-              backgroundColor: '#2563eb',
-              color: '#ffffff',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            {isOptimizing
-              ? 'Optimizing Measures One by One...'
-              : 'Run MCP Measure Optimization'}
-          </button>
-
-          {lastBatchResult &&
-            Array.isArray(lastBatchResult.items) &&
-            lastBatchResult.items.length > 0 && (
-              <div
-                style={{
-                  marginTop: '14px',
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  maxHeight: '180px',
-                  overflowY: 'auto',
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: '12px',
-                    fontWeight: 700,
-                    marginBottom: '6px',
-                  }}
-                >
-                  Processed Measures ({lastBatchResult.processedCount}):
-                </div>
-                <ul
-                  style={{
-                    margin: 0,
-                    paddingLeft: '18px',
-                    fontSize: '12px',
-                    color: '#334155',
-                  }}
-                >
-                  {lastBatchResult.items.map((item, idx) => (
-                    <li
-                      key={`${item.sourceMeasureId}-${idx}`}
-                      style={{ marginBottom: '4px' }}
-                    >
-                      <strong>#{idx + 1} {item.name}</strong> (+
-                      {item.improvementPercentage}%)
-                    </li>
-                  ))}
-                </ul>
-              </div>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            {t('Business Definition')}
+          </span>
+          <textarea
+            value={form.businessDefinition}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                businessDefinition: event.target.value,
+              }))
+            }
+            maxLength={LIMITS.businessDefinition}
+            rows={2}
+            placeholder={t(
+              'Explain how business users and AI should interpret this metric',
             )}
-        </section>
+            className={fieldClass}
+          />
+        </label>
 
-        {/* Live DAX Analyzer Card */}
-        <section
-          style={{
-            padding: '18px',
-            borderRadius: '10px',
-            border: '1px solid #e2e8f0',
-            backgroundColor: '#f8fafc',
-          }}
-        >
-          <h2 style={{ margin: '0 0 6px', fontSize: '17px', fontWeight: 600 }}>
-            MCP DAX Expression Analyzer
-          </h2>
-          <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#475569' }}>
-            Calls <code>analyze_dax_measure</code> via MCP JSON-RPC to inspect
-            anti-patterns, estimate improvement gain, and preview refactored
-            DAX.
-          </p>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            {t('Technical Description & AI Notes')}
+          </span>
+          <textarea
+            value={form.description}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                description: event.target.value,
+              }))
+            }
+            maxLength={LIMITS.description}
+            rows={2}
+            placeholder={t('Optimization summary or notes on filters and grain')}
+            className={fieldClass}
+          />
+        </label>
 
-          <form onSubmit={(e) => void handleRunDaxAnalyzer(e)}>
-            <div style={{ marginBottom: '10px' }}>
-              <label
-                htmlFor="dax-analyzer-name"
-                style={{
-                  display: 'block',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  marginBottom: '4px',
-                }}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">{t('Synonyms')}</span>
+            <input
+              value={form.synonyms}
+              onChange={(event) =>
+                setForm((previous) => ({
+                  ...previous,
+                  synonyms: event.target.value,
+                }))
+              }
+              placeholder={t('Comma-separated, e.g. net revenue, top-line sales')}
+              className={fieldClass}
+            />
+
+            {synonyms.length > 0 && (
+              <span
+                className={`mt-1 block text-xs ${
+                  synonyms.length > LIMITS.synonyms
+                    ? 'text-red-600 dark:text-red-400'
+                    : 'text-neutral-500'
+                }`}
               >
-                Measure Name
-              </label>
-              <input
-                id="dax-analyzer-name"
-                type="text"
-                value={analyzerName}
-                onChange={(e) => setAnalyzerName(e.target.value)}
-                placeholder="e.g., Gross Margin %"
-                style={{
-                  width: '100%',
-                  padding: '7px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+                {t('{{count}}/{{max}} {{label}}', {
+                  count: synonyms.length,
+                  max: LIMITS.synonyms,
+                  label: synonyms.length === 1 ? t('synonym') : t('synonyms'),
+                })}
+              </span>
+            )}
+          </label>
 
-            <div style={{ marginBottom: '10px' }}>
-              <label
-                htmlFor="dax-analyzer-expr"
-                style={{
-                  display: 'block',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  marginBottom: '4px',
-                }}
-              >
-                DAX Expression
-              </label>
-              <textarea
-                id="dax-analyzer-expr"
-                rows={3}
-                value={analyzerExpression}
-                onChange={(e) => setAnalyzerExpression(e.target.value)}
-                placeholder="Enter DAX measure expression..."
-                style={{
-                  width: '100%',
-                  padding: '8px 10px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  backgroundColor: '#ffffff',
-                  fontFamily: 'monospace',
-                  fontSize: '12px',
-                  boxSizing: 'border-box',
-                }}
-              />
-            </div>
+          <label className="block text-sm">
+            <span className="mb-1 block font-medium">
+              {t('Improvement Gain (%)')}
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              step={0.1}
+              value={form.improvementPercentage}
+              onChange={(event) =>
+                setForm((previous) => ({
+                  ...previous,
+                  improvementPercentage: event.target.value,
+                }))
+              }
+              className={`${fieldClass} font-mono`}
+            />
+          </label>
+        </div>
 
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-              <button
-                type="submit"
-                disabled={isAnalyzing}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  backgroundColor: '#0f172a',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                {isAnalyzing ? 'Analyzing...' : 'Analyze DAX'}
-              </button>
+        <label className="block text-sm">
+          <span className="mb-1 block font-medium">
+            {t('Improvement Comparison (Before / After)')}
+          </span>
+          <textarea
+            value={form.improvementComparison}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                improvementComparison: event.target.value,
+              }))
+            }
+            rows={3}
+            className={`${fieldClass} font-mono text-xs`}
+          />
+        </label>
 
-              {analysisResult && (
-                <button
-                  type="button"
-                  onClick={handleApplyAnalysisToForm}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '6px',
-                    border: '1px solid #2563eb',
-                    backgroundColor: '#ffffff',
-                    color: '#2563eb',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Save as Improved Measure (+{analysisResult.improvementPercentage}%)
-                </button>
-              )}
-            </div>
-          </form>
-
-          {analysisResult && (
-            <div
-              style={{
-                marginTop: '14px',
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                backgroundColor: '#ffffff',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '8px',
-                }}
-              >
-                <strong style={{ fontSize: '13px' }}>
-                  Recommended DAX (+{analysisResult.improvementPercentage}% gain)
-                </strong>
-              </div>
-              <pre
-                style={{
-                  margin: '0 0 10px',
-                  padding: '10px',
-                  borderRadius: '6px',
-                  backgroundColor: '#0f172a',
-                  color: '#f8fafc',
-                  fontSize: '12px',
-                  overflowX: 'auto',
-                }}
-              >
-                {analysisResult.improvedExpression}
-              </pre>
-
-              {analysisResult.findings?.length > 0 && (
-                <div
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '6px',
-                  }}
-                >
-                  {analysisResult.findings.map((finding, idx) => (
-                    <div
-                      key={`${finding.ruleId}-${idx}`}
-                      style={{
-                        fontSize: '12px',
-                        padding: '6px 8px',
-                        borderRadius: '6px',
-                        backgroundColor: '#f8fafc',
-                      }}
-                    >
-                      <span
-                        style={{
-                          ...severityBadgeStyle(finding.severity),
-                          padding: '1px 6px',
-                          borderRadius: '4px',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          marginRight: '6px',
-                        }}
-                      >
-                        {finding.severity}
-                      </span>
-                      <strong>{finding.title}</strong> (+
-                      {finding.performanceImpactPoints}%): {finding.detail}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Filter & Search Bar */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          alignItems: 'center',
-          marginBottom: '16px',
-          padding: '12px 14px',
-          borderRadius: '8px',
-          border: '1px solid #e2e8f0',
-          backgroundColor: '#ffffff',
-        }}
-      >
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search by measure name, DAX expression, description, or synonym..."
-          style={{
-            flex: '1 1 280px',
-            padding: '8px 12px',
-            borderRadius: '6px',
-            border: '1px solid #cbd5e1',
-          }}
-        />
-
-        <select
-          value={selectedModelFilter}
-          onChange={(e) => setSelectedModelFilter(e.target.value)}
-          aria-label="Filter by Semantic Model"
-          style={{
-            padding: '8px 12px',
-            borderRadius: '6px',
-            border: '1px solid #cbd5e1',
-            backgroundColor: '#ffffff',
-          }}
-        >
-          <option value="">All Semantic Models</option>
-          {semanticModels.map((model) => (
-            <option key={model.id} value={model.id}>
-              {model.name}
-            </option>
-          ))}
-        </select>
-
-        <label
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '13px',
-            cursor: 'pointer',
-          }}
-        >
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
           <input
             type="checkbox"
-            checked={onlyApproved}
-            onChange={(e) => setOnlyApproved(e.target.checked)}
+            checked={form.approved}
+            onChange={(event) =>
+              setForm((previous) => ({
+                ...previous,
+                approved: event.target.checked,
+              }))
+            }
+            disabled={saving}
+            className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700"
           />
-          Approved only
+          <span>{t('Approved')}</span>
         </label>
-      </div>
 
-      {/* Improved Measures Table */}
-      <div
-        style={{
-          borderRadius: '10px',
-          border: '1px solid #e2e8f0',
-          backgroundColor: '#ffffff',
-          overflowX: 'auto',
-        }}
-      >
-        <table
-          style={{
-            width: '100%',
-            borderCollapse: 'collapse',
-            fontSize: '13px',
-          }}
-        >
-          <thead>
-            <tr
-              style={{
-                backgroundColor: '#f8fafc',
-                borderBottom: '1px solid #e2e8f0',
-                textAlign: 'left',
-              }}
-            >
-              <th style={{ padding: '12px 14px' }}>Measure Name</th>
-              <th style={{ padding: '12px 14px' }}>Semantic Model</th>
-              <th style={{ padding: '12px 14px' }}>Improved DAX Expression</th>
-              <th style={{ padding: '12px 14px' }}>Gain</th>
-              <th style={{ padding: '12px 14px' }}>Approved</th>
-              <th style={{ padding: '12px 14px', textAlign: 'right' }}>
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredRecords.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={6}
-                  style={{
-                    padding: '28px',
-                    textAlign: 'center',
-                    color: '#64748b',
-                  }}
-                >
-                  {isLoading
-                    ? 'Loading improved DAX measures...'
-                    : 'No improved DAX measures found for the current filter.'}
-                </td>
-              </tr>
-            ) : (
-              filteredRecords.map((record) => {
-                const syns = normalizeSynonyms(record.synonyms);
-                return (
-                  <tr
-                    key={record.id}
-                    style={{ borderBottom: '1px solid #f1f5f9' }}
-                  >
-                    <td style={{ padding: '12px 14px', verticalAlign: 'top' }}>
-                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                        {record.name}
-                      </div>
-                      {record.businessDefinition && (
-                        <div
-                          style={{
-                            fontSize: '12px',
-                            color: '#475569',
-                            marginTop: '2px',
-                          }}
-                        >
-                          {record.businessDefinition}
-                        </div>
-                      )}
-                      {record.description && (
-                        <div
-                          style={{
-                            fontSize: '11px',
-                            color: '#64748b',
-                            marginTop: '4px',
-                            maxWidth: '340px',
-                          }}
-                        >
-                          {record.description}
-                        </div>
-                      )}
-                      {syns.length > 0 && (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: '4px',
-                            marginTop: '6px',
-                          }}
-                        >
-                          {syns.map((s) => (
-                            <span
-                              key={s}
-                              style={{
-                                fontSize: '11px',
-                                padding: '1px 6px',
-                                borderRadius: '999px',
-                                backgroundColor: '#f1f5f9',
-                                color: '#334155',
-                              }}
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
+        {error && (
+          <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+            {error}
+          </p>
+        )}
 
-                    <td
-                      style={{
-                        padding: '12px 14px',
-                        verticalAlign: 'top',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {modelNameById.get(record.semanticModelId) ??
-                        record.semanticModelId}
-                    </td>
-
-                    <td style={{ padding: '12px 14px', verticalAlign: 'top' }}>
-                      <pre
-                        style={{
-                          margin: 0,
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          backgroundColor: '#0f172a',
-                          color: '#e2e8f0',
-                          fontSize: '11px',
-                          maxWidth: '420px',
-                          overflowX: 'auto',
-                        }}
-                      >
-                        {record.expression}
-                      </pre>
-                    </td>
-
-                    <td
-                      style={{
-                        padding: '12px 14px',
-                        verticalAlign: 'top',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <span
-                        style={{
-                          padding: '3px 8px',
-                          borderRadius: '999px',
-                          backgroundColor: '#ecfdf5',
-                          color: '#047857',
-                          fontWeight: 700,
-                          fontSize: '12px',
-                        }}
-                      >
-                        +{record.improvementPercentage ?? 0}%
-                      </span>
-                    </td>
-
-                    <td
-                      style={{
-                        padding: '12px 14px',
-                        verticalAlign: 'top',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => void handleToggleApproved(record)}
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: '999px',
-                          border: '1px solid',
-                          borderColor: record.approved ? '#86efac' : '#cbd5e1',
-                          backgroundColor: record.approved
-                            ? '#f0fdf4'
-                            : '#f8fafc',
-                          color: record.approved ? '#15803d' : '#475569',
-                          fontWeight: 600,
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {record.approved ? 'Approved' : 'Pending'}
-                      </button>
-                    </td>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
-                    <td
-                      style={{
-                        padding: '12px 14px',
-                        verticalAlign: 'top',
-                        textAlign: 'right',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'inline-flex',
-                          gap: '6px',
-                        }}
-                      >
-                        {record.improvementComparison && (
-                          <button
-                            type="button"
-                            onClick={() => setInspectedRecord(record)}
-                            style={{
-                              padding: '5px 9px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              backgroundColor: '#ffffff',
-                              cursor: 'pointer',
-                              fontSize: '12px',
-                            }}
-                          >
-                            Diff
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(record)}
-                          style={{
-                            padding: '5px 9px',
-                            borderRadius: '6px',
-                            border: '1px solid #cbd5e1',
-                            backgroundColor: '#ffffff',
-                            cursor: 'pointer',
-                            fontSize: '12px',
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteRecord(record)}
-                          style={{
-                            padding: '5px 9px',
-                            borderRadius: '6px',
-                            border: '1px solid #fecaca',
-                            backgroundColor: '#fef2f2',
-                            color: '#b91c1c',
-                            cursor: 'pointer',
-                            fontSize: '12px',
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Comparison Modal */}
-      {inspectedRecord && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="DAX Improvement Comparison"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            zIndex: 50,
-          }}
-        >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '760px',
-              maxHeight: '85vh',
-              overflowY: 'auto',
-              backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              padding: '22px',
-              boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)',
-            }}
+        <div className="flex justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '12px',
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>
-                DAX Comparison — {inspectedRecord.name} (+
-                {inspectedRecord.improvementPercentage}%)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setInspectedRecord(null)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
+            {t('Cancel')}
+          </button>
 
-            <pre
-              style={{
-                margin: 0,
-                padding: '14px',
-                borderRadius: '8px',
-                backgroundColor: '#0f172a',
-                color: '#f8fafc',
-                fontSize: '12px',
-                whiteSpace: 'pre-wrap',
-                wordBreak: 'break-word',
-              }}
-            >
-              {inspectedRecord.improvementComparison}
-            </pre>
-          </div>
+          <button
+            type="submit"
+            disabled={saving}
+            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          >
+            {saving
+              ? t('Saving...')
+              : record
+                ? t('Save changes')
+                : t('Add measure')}
+          </button>
         </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Delete dialog                                                              */
+/* -------------------------------------------------------------------------- */
+
+function DeleteImprovedMeasureDialog({
+  record,
+  onClose,
+  onDeleted,
+}: {
+  record: MeasuresImprovedAiRecord
+  onClose: () => void
+  onDeleted: () => void
+}) {
+  const { t } = useTranslation()
+
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const isMounted = useRef(true)
+
+  useEffect(() => {
+    isMounted.current = true
+
+    return () => {
+      isMounted.current = false
+    }
+  }, [])
+
+  const confirm = async () => {
+    if (busy) {
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+
+    try {
+      await request<void>(
+        `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+        { method: 'DELETE' },
+      )
+
+      if (!isMounted.current) {
+        return
+      }
+
+      onDeleted()
+    } catch (err) {
+      if (!isMounted.current) {
+        return
+      }
+
+      if (isApiError(err)) {
+        if (err.status === 401) {
+          setError(
+            t(
+              'Authentication failed. Missing or expired access token. Please sign in again.',
+            ),
+          )
+        } else if (err.status === 403) {
+          setError(t('Only administrators can delete measures.'))
+        } else {
+          setError(err.message)
+        }
+      } else {
+        setError(
+          t('An unexpected error occurred while deleting the measure.'),
+        )
+      }
+
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={t('Delete measure')} onClose={onClose} disabled={busy}>
+      <p className="text-sm">
+        {t(
+          'Delete {{name}}? This removes the AI-improved measure and cannot be undone.',
+          { name: record.name },
+        )}
+      </p>
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
       )}
 
-      {/* Create / Edit Modal */}
-      {isEditorOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            editingRecord
-              ? 'Edit Improved Measure'
-              : 'Create Improved Measure'
-          }
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.55)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            zIndex: 50,
-          }}
+      <div className="mt-5 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={busy}
+          className="rounded-md border border-neutral-300 px-4 py-2 text-sm hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         >
-          <div
-            style={{
-              width: '100%',
-              maxWidth: '680px',
-              maxHeight: '90vh',
-              overflowY: 'auto',
-              backgroundColor: '#ffffff',
-              borderRadius: '12px',
-              padding: '24px',
-              boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '16px',
-              }}
-            >
-              <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 700 }}>
-                {editingRecord
-                  ? `Edit "${editingRecord.name}"`
-                  : 'Create Improved DAX Measure'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setIsEditorOpen(false)}
-                style={{
-                  border: 'none',
-                  background: 'transparent',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
+          {t('Cancel')}
+        </button>
 
-            <form onSubmit={(e) => void handleSaveRecord(e)}>
-              <div style={{ marginBottom: '12px' }}>
-                <label
-                  htmlFor="form-measure-name"
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    marginBottom: '4px',
-                  }}
-                >
-                  Measure Name *
-                </label>
-                <input
-                  id="form-measure-name"
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              {!editingRecord && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '12px',
-                    marginBottom: '12px',
-                  }}
-                >
-                  <div>
-                    <label
-                      htmlFor="form-semantic-model-id"
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        marginBottom: '4px',
-                      }}
-                    >
-                      Semantic Model *
-                    </label>
-                    {semanticModels.length > 0 ? (
-                      <select
-                        id="form-semantic-model-id"
-                        value={formSemanticModelId}
-                        onChange={(e) => setFormSemanticModelId(e.target.value)}
-                        required
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          backgroundColor: '#ffffff',
-                        }}
-                      >
-                        <option value="">Select a semantic model...</option>
-                        {semanticModels.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id="form-semantic-model-id"
-                        type="text"
-                        required
-                        value={formSemanticModelId}
-                        onChange={(e) => setFormSemanticModelId(e.target.value)}
-                        placeholder="Semantic Model UUID"
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    )}
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="form-source-measure-id"
-                      style={{
-                        display: 'block',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        marginBottom: '4px',
-                      }}
-                    >
-                      Source Measure ID (optional)
-                    </label>
-                    <input
-                      id="form-source-measure-id"
-                      type="text"
-                      value={formSourceMeasureId}
-                      onChange={(e) => setFormSourceMeasureId(e.target.value)}
-                      placeholder="Optional source measure UUID"
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #cbd5e1',
-                        boxSizing: 'border-box',
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div style={{ marginBottom: '12px' }}>
-                <label
-                  htmlFor="form-dax-expression"
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    marginBottom: '4px',
-                  }}
-                >
-                  Improved DAX Expression *
-                </label>
-                <textarea
-                  id="form-dax-expression"
-                  rows={5}
-                  required
-                  value={formExpression}
-                  onChange={(e) => setFormExpression(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    fontFamily: 'monospace',
-                    fontSize: '12px',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '12px' }}>
-                <label
-                  htmlFor="form-business-def"
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    marginBottom: '4px',
-                  }}
-                >
-                  Business Definition
-                </label>
-                <input
-                  id="form-business-def"
-                  type="text"
-                  value={formBusinessDefinition}
-                  onChange={(e) => setFormBusinessDefinition(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '12px' }}>
-                <label
-                  htmlFor="form-description"
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    marginBottom: '4px',
-                  }}
-                >
-                  Optimization Notes / Description
-                </label>
-                <textarea
-                  id="form-description"
-                  rows={2}
-                  value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '2fr 1fr',
-                  gap: '12px',
-                  marginBottom: '12px',
-                }}
-              >
-                <div>
-                  <label
-                    htmlFor="form-synonyms"
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      marginBottom: '4px',
-                    }}
-                  >
-                    Synonyms (comma-separated)
-                  </label>
-                  <input
-                    id="form-synonyms"
-                    type="text"
-                    value={formSynonyms}
-                    onChange={(e) => setFormSynonyms(e.target.value)}
-                    placeholder="GM %, Profit Margin"
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="form-gain"
-                    style={{
-                      display: 'block',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      marginBottom: '4px',
-                    }}
-                  >
-                    Improvement Gain (%)
-                  </label>
-                  <input
-                    id="form-gain"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step={0.1}
-                    value={formImprovementPercentage}
-                    onChange={(e) =>
-                      setFormImprovementPercentage(Number(e.target.value))
-                    }
-                    style={{
-                      width: '100%',
-                      padding: '8px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #cbd5e1',
-                      boxSizing: 'border-box',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '14px' }}>
-                <label
-                  htmlFor="form-comparison"
-                  style={{
-                    display: 'block',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    marginBottom: '4px',
-                  }}
-                >
-                  Before / After Comparison Text
-                </label>
-                <textarea
-                  id="form-comparison"
-                  rows={4}
-                  value={formImprovementComparison}
-                  onChange={(e) => setFormImprovementComparison(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    fontFamily: 'monospace',
-                    fontSize: '12px',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div style={{ marginBottom: '18px' }}>
-                <label
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={formApproved}
-                    onChange={(e) => setFormApproved(e.target.checked)}
-                  />
-                  Mark measure as approved
-                </label>
-              </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'flex-end',
-                  gap: '10px',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setIsEditorOpen(false)}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '6px',
-                    border: '1px solid #cbd5e1',
-                    backgroundColor: '#ffffff',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  style={{
-                    padding: '8px 16px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    backgroundColor: '#0f172a',
-                    color: '#ffffff',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {isSaving
-                    ? 'Saving...'
-                    : editingRecord
-                      ? 'Save Changes'
-                      : 'Create Measure'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+        <button
+          type="button"
+          onClick={() => void confirm()}
+          disabled={busy}
+          className="rounded-md bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
+        >
+          {busy ? t('Deleting...') : t('Delete')}
+        </button>
+      </div>
+    </Modal>
+  )
 }

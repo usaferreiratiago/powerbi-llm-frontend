@@ -81,8 +81,8 @@ type SemanticModelSummary = {
 
 type MeasureSummary = {
   id: string
-  organizationId: string
-  semanticModelId: string
+  organizationId?: string
+  semanticModelId?: string
   name: string
   expression: string
 }
@@ -389,8 +389,10 @@ function getToken(): string | null {
 }
 
 /* -------------------------------------------------------------------------- */
-/* HTTP client                                                                */
+/* HTTP client & Route Discovery                                              */
 /* -------------------------------------------------------------------------- */
+
+const discoveredRouteCache = new Map<string, string>()
 
 function getErrorMessage(body: unknown, fallback: string): string {
   if (!body || typeof body !== 'object') {
@@ -495,54 +497,34 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T
 }
 
-async function requestRawText(
-  path: string,
+async function requestFirstAvailable<T>(
+  cacheKey: string,
+  candidatePaths: string[],
   init: RequestInit = {},
-): Promise<string> {
-  const headers = await buildHeaders(init.headers)
-  headers.set('Accept', 'text/plain, */*')
+): Promise<T> {
+  const cached = discoveredRouteCache.get(cacheKey)
+  const ordered = cached
+    ? [cached, ...candidatePaths.filter((p) => p !== cached)]
+    : candidatePaths
 
-  const hasAuth = headers.has('Authorization')
-  const url = `${API_URL}${API_PREFIX}${path}`
+  let lastError: unknown = null
 
-  let response: Response
-
-  try {
-    response = await fetch(url, {
-      ...init,
-      headers,
-      credentials: hasAuth ? 'omit' : 'include',
-      cache: 'no-store',
-    })
-  } catch {
-    throw new ApiError(
-      0,
-      tNonHook(
-        'Unable to connect to the server. Check your network connection and API URL.',
-      ),
-    )
-  }
-
-  const text = await response.text().catch(() => '')
-
-  if (!response.ok) {
-    let parsed: unknown = null
+  for (let i = 0; i < ordered.length; i += 1) {
+    const candidate = ordered[i]
     try {
-      parsed = JSON.parse(text)
-    } catch {
-      parsed = text
+      const data = await request<T>(candidate, init)
+      discoveredRouteCache.set(cacheKey, candidate)
+      return data
+    } catch (err) {
+      lastError = err
+      if (isApiError(err) && err.status === 404 && i < ordered.length - 1) {
+        continue
+      }
+      throw err
     }
-
-    const fallback =
-      response.statusText ||
-      tNonHook('Request failed with status {{status}}.', {
-        status: response.status,
-      })
-
-    throw new ApiError(response.status, getErrorMessage(parsed, fallback), parsed)
   }
 
-  return text
+  throw lastError
 }
 
 /* -------------------------------------------------------------------------- */
@@ -563,7 +545,9 @@ function parseSynonyms(raw: string): string[] {
 function normalizeSynonyms(value: unknown): string[] {
   if (Array.isArray(value)) {
     return value
-      .map((item) => (typeof item === 'string' ? item.trim() : String(item ?? '').trim()))
+      .map((item) =>
+        typeof item === 'string' ? item.trim() : String(item ?? '').trim(),
+      )
       .filter(Boolean)
   }
 
@@ -702,6 +686,45 @@ function severityClasses(severity: DaxRuleFinding['severity']): string {
   return 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
 }
 
+function buildImprovedListCandidates(orgId: string, modelId: string): string[] {
+  const params = new URLSearchParams({ organizationId: orgId })
+  if (modelId) {
+    params.set('semanticModelId', modelId)
+  }
+  const qs = params.toString()
+  const encOrg = encodeURIComponent(orgId)
+  const encModel = modelId ? encodeURIComponent(modelId) : ''
+
+  const paths = [`/measures-improved-ai?${qs}`]
+  if (encModel) {
+    paths.push(
+      `/organizations/${encOrg}/semantic-models/${encModel}/measures-improved-ai`,
+    )
+  }
+  paths.push(`/organizations/${encOrg}/measures-improved-ai?${qs}`)
+  return paths
+}
+
+function buildSourceMeasuresCandidates(orgId: string, modelId: string): string[] {
+  const params = new URLSearchParams({ organizationId: orgId })
+  if (modelId) {
+    params.set('semanticModelId', modelId)
+  }
+  const qs = params.toString()
+  const encOrg = encodeURIComponent(orgId)
+  const encModel = modelId ? encodeURIComponent(modelId) : ''
+
+  const paths: string[] = []
+  if (encModel) {
+    paths.push(
+      `/organizations/${encOrg}/semantic-models/${encModel}/measures`,
+    )
+  }
+  paths.push(`/measures?${qs}`)
+  paths.push(`/organizations/${encOrg}/measures?${qs}`)
+  return paths
+}
+
 /* -------------------------------------------------------------------------- */
 /* Measures Improved AI page                                                  */
 /* -------------------------------------------------------------------------- */
@@ -733,6 +756,7 @@ function MeasuresImprovedAiPage() {
   const [overwriteExisting, setOverwriteExisting] = useState(true)
 
   const [records, setRecords] = useState<MeasuresImprovedAiRecord[]>([])
+  const [endpointNotFound, setEndpointNotFound] = useState(false)
   const [role, setRole] = useState<Role | null>(null)
   const [roleResolved, setRoleResolved] = useState(false)
   const [mcpManifest, setMcpManifest] = useState<McpManifestResponse | null>(
@@ -809,7 +833,10 @@ function MeasuresImprovedAiPage() {
                 members?: MemberRecord[]
               }
           >(`/organizations/${encodeURIComponent(orgId)}/members`),
-          request<McpManifestResponse>('/measures-improved-ai/mcp/manifest'),
+          requestFirstAvailable<McpManifestResponse>('mcp-manifest', [
+            '/measures-improved-ai/mcp/manifest',
+            `/organizations/${encodeURIComponent(orgId)}/measures-improved-ai/mcp/manifest`,
+          ]),
         ])
 
       if (!active) {
@@ -875,14 +902,14 @@ function MeasuresImprovedAiPage() {
   /* ------------------------------------------------------------------------ */
 
   const loadSourceMeasures = useCallback(async () => {
+    const modelId = selectedModelId.trim()
     try {
-      const params = new URLSearchParams({ organizationId: orgId })
-      if (selectedModelId.trim()) {
-        params.set('semanticModelId', selectedModelId.trim())
-      }
-      const payload = await request<
+      const payload = await requestFirstAvailable<
         MeasureSummary[] | { data?: MeasureSummary[]; items?: MeasureSummary[] }
-      >(`/measures?${params.toString()}`).catch(() => [])
+      >(
+        `source-measures:${orgId}:${modelId}`,
+        buildSourceMeasuresCandidates(orgId, modelId),
+      )
       setSourceMeasures(extractList<MeasureSummary>(payload))
     } catch {
       setSourceMeasures([])
@@ -898,20 +925,20 @@ function MeasuresImprovedAiPage() {
   /* ------------------------------------------------------------------------ */
 
   const loadImprovedMeasures = useCallback(async () => {
+    const modelId = selectedModelId.trim()
     const currentRequest = ++requestId.current
     setLoading(true)
     setLoadError(null)
+    setEndpointNotFound(false)
 
     try {
-      const params = new URLSearchParams({ organizationId: orgId })
-      if (selectedModelId.trim()) {
-        params.set('semanticModelId', selectedModelId.trim())
-      }
-
-      const payload = await request<
+      const payload = await requestFirstAvailable<
         | MeasuresImprovedAiRecord[]
         | { data?: MeasuresImprovedAiRecord[]; items?: MeasuresImprovedAiRecord[] }
-      >(`/measures-improved-ai?${params.toString()}`)
+      >(
+        `improved-list:${orgId}:${modelId}`,
+        buildImprovedListCandidates(orgId, modelId),
+      )
 
       if (currentRequest !== requestId.current) {
         return
@@ -940,7 +967,8 @@ function MeasuresImprovedAiPage() {
             ),
           )
         } else if (error.status === 404) {
-          setLoadError(t('AI-improved measures were not found.'))
+          setRecords([])
+          setEndpointNotFound(true)
         } else {
           setLoadError(error.message)
         }
@@ -1092,6 +1120,7 @@ function MeasuresImprovedAiPage() {
     setOptimizing(true)
 
     try {
+      const modelId = selectedModelId.trim()
       const payload: {
         organizationId: string
         semanticModelId?: string
@@ -1102,16 +1131,27 @@ function MeasuresImprovedAiPage() {
         overwriteExisting,
       }
 
-      if (selectedModelId.trim()) {
-        payload.semanticModelId = selectedModelId.trim()
+      if (modelId) {
+        payload.semanticModelId = modelId
       }
 
       if (selectedMeasureIds.length > 0) {
         payload.measureIds = selectedMeasureIds
       }
 
-      const result = await request<OptimizeMeasuresBatchResult>(
-        '/measures-improved-ai/mcp/optimize-measures',
+      const candidates = ['/measures-improved-ai/mcp/optimize-measures']
+      if (modelId) {
+        candidates.push(
+          `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures-improved-ai/mcp/optimize-measures`,
+        )
+      }
+      candidates.push(
+        `/organizations/${encodeURIComponent(orgId)}/measures-improved-ai/mcp/optimize-measures`,
+      )
+
+      const result = await requestFirstAvailable<OptimizeMeasuresBatchResult>(
+        `optimize-measures:${orgId}:${modelId}`,
+        candidates,
         {
           method: 'POST',
           body: JSON.stringify(payload),
@@ -1144,16 +1184,32 @@ function MeasuresImprovedAiPage() {
     setExportingTmdl(true)
 
     try {
+      const modelId = selectedModelId.trim()
       const params = new URLSearchParams({ organizationId: orgId })
-      if (selectedModelId.trim()) {
-        params.set('semanticModelId', selectedModelId.trim())
+      if (modelId) {
+        params.set('semanticModelId', modelId)
       }
       if (approvalFilter === 'approved') {
         params.set('approvedOnly', 'true')
       }
+      const qs = params.toString()
 
-      const tmdlText = await requestRawText(
-        `/measures-improved-ai/export/tmdl?${params.toString()}`,
+      const candidates = [`/measures-improved-ai/export/tmdl?${qs}`]
+      if (modelId) {
+        candidates.push(
+          `/organizations/${encodeURIComponent(orgId)}/semantic-models/${encodeURIComponent(modelId)}/measures-improved-ai/export/tmdl`,
+        )
+      }
+      candidates.push(
+        `/organizations/${encodeURIComponent(orgId)}/measures-improved-ai/export/tmdl?${qs}`,
+      )
+
+      const tmdlText = await requestFirstAvailable<string>(
+        `export-tmdl:${orgId}:${modelId}`,
+        candidates,
+        {
+          headers: { Accept: 'text/plain, */*' },
+        },
       )
 
       const blob = new Blob([tmdlText], { type: 'text/plain;charset=utf-8' })
@@ -1190,8 +1246,17 @@ function MeasuresImprovedAiPage() {
     setTogglingApprovalId(record.id)
 
     try {
-      const updated = await request<MeasuresImprovedAiRecord>(
-        `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+      const encId = encodeURIComponent(record.id)
+      const encOrg = encodeURIComponent(orgId)
+      const encModel = encodeURIComponent(record.semanticModelId)
+
+      const updated = await requestFirstAvailable<MeasuresImprovedAiRecord>(
+        `patch-record:${orgId}:${record.semanticModelId}`,
+        [
+          `/measures-improved-ai/${encId}`,
+          `/organizations/${encOrg}/semantic-models/${encModel}/measures-improved-ai/${encId}`,
+          `/organizations/${encOrg}/measures-improved-ai/${encId}`,
+        ],
         {
           method: 'PATCH',
           body: JSON.stringify({ approved: !record.approved }),
@@ -1265,9 +1330,7 @@ function MeasuresImprovedAiPage() {
                 disabled={optimizing}
                 className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
               >
-                {optimizing
-                  ? t('Optimizing...')
-                  : t('Optimize with AI')}
+                {optimizing ? t('Optimizing...') : t('Optimize with AI')}
               </button>
 
               <button
@@ -1520,37 +1583,56 @@ function MeasuresImprovedAiPage() {
 
       {!loading && !loadError && records.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
-          <p className="font-medium">{t('No AI-improved measures yet')}</p>
-
-          <p className="mt-1 text-sm text-neutral-500">
-            {t(
-              'Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.',
-            )}
+          <p className="font-medium">
+            {endpointNotFound
+              ? t('MeasuresImprovedAi endpoint returned 404')
+              : t('No AI-improved measures yet')}
           </p>
 
-          {canEdit && (
-            <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleOptimizeMeasures()}
-                disabled={optimizing}
-                className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
-              >
-                {optimizing ? t('Optimizing...') : t('Optimize with AI')}
-              </button>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-neutral-500">
+            {endpointNotFound
+              ? t(
+                  'The backend returned 404 for /measures-improved-ai (and nested organization routes). Verify that the MeasuresImprovedAi controller/module is registered on {{baseUrl}}, or create/optimize measures once the endpoint is active.',
+                  { baseUrl: `${API_URL}${API_PREFIX}` },
+                )
+              : t(
+                  'Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.',
+                )}
+          </p>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setInitialEditorDraft(null)
-                  setEditing('new')
-                }}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t('+ New measure')}
-              </button>
-            </div>
-          )}
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => void loadImprovedMeasures()}
+              className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:border-neutral-700 dark:hover:bg-neutral-800"
+            >
+              {t('Retry')}
+            </button>
+
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleOptimizeMeasures()}
+                  disabled={optimizing}
+                  className="rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
+                >
+                  {optimizing ? t('Optimizing...') : t('Optimize with AI')}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInitialEditorDraft(null)
+                    setEditing('new')
+                  }}
+                  className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {t('+ New measure')}
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -1789,6 +1871,7 @@ function MeasuresImprovedAiPage() {
 
       {analyzerOpen && (
         <DaxAnalyzerDialog
+          orgId={orgId}
           defaultModelId={selectedModelId || models[0]?.id || ''}
           onClose={() => setAnalyzerOpen(false)}
           onUseInNewMeasure={(draft) => {
@@ -1810,7 +1893,7 @@ function MeasuresImprovedAiPage() {
           <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-neutral-100 p-3 font-mono text-xs text-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
             {inspectingDiff.improvementComparison}
           </pre>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
           <div className="mt-5 flex justify-end">
             <button
               type="button"
@@ -1825,6 +1908,7 @@ function MeasuresImprovedAiPage() {
 
       {deleting && (
         <DeleteImprovedMeasureDialog
+          orgId={orgId}
           record={deleting}
           onClose={() => setDeleting(null)}
           onDeleted={() => {
@@ -1908,10 +1992,12 @@ function Modal({
 /* -------------------------------------------------------------------------- */
 
 function DaxAnalyzerDialog({
+  orgId,
   defaultModelId,
   onClose,
   onUseInNewMeasure,
 }: {
+  orgId: string
   defaultModelId: string
   onClose: () => void
   onUseInNewMeasure: (draft: Partial<FormState>) => void
@@ -1945,26 +2031,33 @@ function DaxAnalyzerDialog({
     setError(null)
 
     try {
-      const rpc = await request<{
+      const rpc = await requestFirstAvailable<{
         result?: {
           content?: Array<{ type?: string; text?: string }>
         }
         error?: { message?: string }
-      }>('/measures-improved-ai/mcp/rpc', {
-        method: 'POST',
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: Date.now(),
-          method: 'tools/call',
-          params: {
-            name: 'analyze_dax_measure',
-            arguments: {
-              name: name.trim() || 'Measure',
-              expression,
+      }>(
+        `mcp-rpc:${orgId}`,
+        [
+          '/measures-improved-ai/mcp/rpc',
+          `/organizations/${encodeURIComponent(orgId)}/measures-improved-ai/mcp/rpc`,
+        ],
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: Date.now(),
+            method: 'tools/call',
+            params: {
+              name: 'analyze_dax_measure',
+              arguments: {
+                name: name.trim() || 'Measure',
+                expression,
+              },
             },
-          },
-        }),
-      })
+          }),
+        },
+      )
 
       if (rpc.error?.message) {
         throw new Error(rpc.error.message)
@@ -2256,9 +2349,17 @@ function ImprovedMeasureDialog({
     setError(null)
 
     try {
+      const encOrg = encodeURIComponent(orgId)
+      const encModel = encodeURIComponent(semanticModelId)
+
       const saved = record
-        ? await request<MeasuresImprovedAiRecord>(
-            `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+        ? await requestFirstAvailable<MeasuresImprovedAiRecord>(
+            `patch-record:${orgId}:${record.semanticModelId}`,
+            [
+              `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+              `/organizations/${encOrg}/semantic-models/${encodeURIComponent(record.semanticModelId)}/measures-improved-ai/${encodeURIComponent(record.id)}`,
+              `/organizations/${encOrg}/measures-improved-ai/${encodeURIComponent(record.id)}`,
+            ],
             {
               method: 'PATCH',
               body: JSON.stringify({
@@ -2273,22 +2374,30 @@ function ImprovedMeasureDialog({
               }),
             },
           )
-        : await request<MeasuresImprovedAiRecord>('/measures-improved-ai', {
-            method: 'POST',
-            body: JSON.stringify({
-              organizationId: orgId,
-              semanticModelId,
-              sourceMeasureId: sourceMeasureId || undefined,
-              name,
-              expression,
-              businessDefinition: businessDefinition || undefined,
-              description: description || undefined,
-              synonyms,
-              improvementComparison: improvementComparison || undefined,
-              improvementPercentage,
-              approved: form.approved,
-            }),
-          })
+        : await requestFirstAvailable<MeasuresImprovedAiRecord>(
+            `create-record:${orgId}:${semanticModelId}`,
+            [
+              '/measures-improved-ai',
+              `/organizations/${encOrg}/semantic-models/${encModel}/measures-improved-ai`,
+              `/organizations/${encOrg}/measures-improved-ai`,
+            ],
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                organizationId: orgId,
+                semanticModelId,
+                sourceMeasureId: sourceMeasureId || undefined,
+                name,
+                expression,
+                businessDefinition: businessDefinition || undefined,
+                description: description || undefined,
+                synonyms,
+                improvementComparison: improvementComparison || undefined,
+                improvementPercentage,
+                approved: form.approved,
+              }),
+            },
+          )
 
       if (!isMounted.current) {
         return
@@ -2415,7 +2524,9 @@ function ImprovedMeasureDialog({
               }))
             }
             rows={4}
-            placeholder={t('e.g. DIVIDE(SUM(Sales[NetAmount]), SUM(Sales[Qty]), 0)')}
+            placeholder={t(
+              'e.g. DIVIDE(SUM(Sales[NetAmount]), SUM(Sales[Qty]), 0)',
+            )}
             required
             className={`${fieldClass} font-mono`}
           />
@@ -2585,10 +2696,12 @@ function ImprovedMeasureDialog({
 /* -------------------------------------------------------------------------- */
 
 function DeleteImprovedMeasureDialog({
+  orgId,
   record,
   onClose,
   onDeleted,
 }: {
+  orgId: string
   record: MeasuresImprovedAiRecord
   onClose: () => void
   onDeleted: () => void
@@ -2616,8 +2729,17 @@ function DeleteImprovedMeasureDialog({
     setError(null)
 
     try {
-      await request<void>(
-        `/measures-improved-ai/${encodeURIComponent(record.id)}`,
+      const encId = encodeURIComponent(record.id)
+      const encOrg = encodeURIComponent(orgId)
+      const encModel = encodeURIComponent(record.semanticModelId)
+
+      await requestFirstAvailable<void>(
+        `delete-record:${orgId}:${record.semanticModelId}`,
+        [
+          `/measures-improved-ai/${encId}`,
+          `/organizations/${encOrg}/semantic-models/${encModel}/measures-improved-ai/${encId}`,
+          `/organizations/${encOrg}/measures-improved-ai/${encId}`,
+        ],
         { method: 'DELETE' },
       )
 

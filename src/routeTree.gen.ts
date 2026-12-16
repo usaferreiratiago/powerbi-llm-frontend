@@ -22,6 +22,7 @@ import { Route as OrgsOrgIdFabricRouteImport } from './routes/orgs.$orgId.fabric
 import { Route as OrgsOrgIdGlossaryRouteImport } from './routes/orgs.$orgId.glossary'
 import { Route as OrgsOrgIdGoldenquestionsRouteImport } from './routes/orgs.$orgId.goldenquestions'
 import { Route as OrgsOrgIdMeasuresRouteImport } from './routes/orgs.$orgId.measures'
+import { Route as OrgsOrgIdMeasuresimprovedaiRouteImport } from './routes/orgs.$orgId.measuresimprovedai'
 import { Route as OrgsOrgIdMembersRouteImport } from './routes/orgs.$orgId.members'
 import { Route as OrgsOrgIdOktaRouteImport } from './routes/orgs.$orgId.okta'
 import { Route as OrgsOrgIdPbirRouteImport } from './routes/orgs.$orgId.pbir'
@@ -101,6 +102,12 @@ const OrgsOrgIdMeasuresRoute = OrgsOrgIdMeasuresRouteImport.update({
   path: '/measures',
   getParentRoute: () => OrgsOrgIdRoute,
 } as any)
+const OrgsOrgIdMeasuresimprovedaiRoute =
+  OrgsOrgIdMeasuresimprovedaiRouteImport.update({
+    id: '/measuresimprovedai',
+    path: '/measuresimprovedai',
+    getParentRoute: () => OrgsOrgIdRoute,
+  } as any)
 const OrgsOrgIdMembersRoute = OrgsOrgIdMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -170,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
+  '/orgs/$orgId/measuresimprovedai': typeof OrgsOrgIdMeasuresimprovedaiRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
@@ -195,6 +203,7 @@ export interface FileRoutesByTo {
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
+  '/orgs/$orgId/measuresimprovedai': typeof OrgsOrgIdMeasuresimprovedaiRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
@@ -222,6 +231,7 @@ export interface FileRoutesById {
   '/orgs/$orgId/glossary': typeof OrgsOrgIdGlossaryRoute
   '/orgs/$orgId/goldenquestions': typeof OrgsOrgIdGoldenquestionsRoute
   '/orgs/$orgId/measures': typeof OrgsOrgIdMeasuresRoute
+  '/orgs/$orgId/measuresimprovedai': typeof OrgsOrgIdMeasuresimprovedaiRoute
   '/orgs/$orgId/members': typeof OrgsOrgIdMembersRoute
   '/orgs/$orgId/okta': typeof OrgsOrgIdOktaRoute
   '/orgs/$orgId/pbir': typeof OrgsOrgIdPbirRoute
@@ -250,6 +260,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
+    | '/orgs/$orgId/measuresimprovedai'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/pbir'
@@ -275,6 +286,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
+    | '/orgs/$orgId/measuresimprovedai'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/pbir'
@@ -301,6 +313,7 @@ export interface FileRouteTypes {
     | '/orgs/$orgId/glossary'
     | '/orgs/$orgId/goldenquestions'
     | '/orgs/$orgId/measures'
+    | '/orgs/$orgId/measuresimprovedai'
     | '/orgs/$orgId/members'
     | '/orgs/$orgId/okta'
     | '/orgs/$orgId/pbir'
@@ -413,6 +426,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrgsOrgIdMeasuresRouteImport
       parentRoute: typeof OrgsOrgIdRoute
     }
+    '/orgs/$orgId/measuresimprovedai': {
+      id: '/orgs/$orgId/measuresimprovedai'
+      path: '/measuresimprovedai'
+      fullPath: '/orgs/$orgId/measuresimprovedai'
+      preLoaderRoute: typeof OrgsOrgIdMeasuresimprovedaiRouteImport
+      parentRoute: typeof OrgsOrgIdRoute
+    }
     '/orgs/$orgId/members': {
       id: '/orgs/$orgId/members'
       path: '/members'
@@ -504,6 +524,7 @@ interface OrgsOrgIdRouteChildren {
   OrgsOrgIdGlossaryRoute: typeof OrgsOrgIdGlossaryRoute
   OrgsOrgIdGoldenquestionsRoute: typeof OrgsOrgIdGoldenquestionsRoute
   OrgsOrgIdMeasuresRoute: typeof OrgsOrgIdMeasuresRoute
+  OrgsOrgIdMeasuresimprovedaiRoute: typeof OrgsOrgIdMeasuresimprovedaiRoute
   OrgsOrgIdMembersRoute: typeof OrgsOrgIdMembersRoute
   OrgsOrgIdOktaRoute: typeof OrgsOrgIdOktaRoute
   OrgsOrgIdPbirRoute: typeof OrgsOrgIdPbirRoute
@@ -529,6 +550,7 @@ const OrgsOrgIdRouteChildren: OrgsOrgIdRouteChildren = {
   OrgsOrgIdGlossaryRoute: OrgsOrgIdGlossaryRoute,
   OrgsOrgIdGoldenquestionsRoute: OrgsOrgIdGoldenquestionsRoute,
   OrgsOrgIdMeasuresRoute: OrgsOrgIdMeasuresRoute,
+  OrgsOrgIdMeasuresimprovedaiRoute: OrgsOrgIdMeasuresimprovedaiRoute,
   OrgsOrgIdMembersRoute: OrgsOrgIdMembersRoute,
   OrgsOrgIdOktaRoute: OrgsOrgIdOktaRoute,
   OrgsOrgIdPbirRoute: OrgsOrgIdPbirRoute,

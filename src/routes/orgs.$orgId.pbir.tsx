@@ -1,7 +1,13 @@
+// src/routes/orgs.$orgId.pbir.tsx
 import { useEffect, useMemo, useState } from 'react';
 import { createFileRoute, Link, useParams } from '@tanstack/react-router';
-import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { useTranslation } from 'react-i18next';
+import { toast as sonnerToast } from 'sonner';
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from '@/components/app/LanguageCookieManager';
+import i18n from '@/i18n';
 
 export const Route = createFileRoute('/orgs/$orgId/pbir')({
   component: OrgsPbirRoute,
@@ -155,6 +161,11 @@ interface ValidationResponse {
   tmdlFileCount: number;
   issues: LayoutDiagnostic[];
 }
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options });
 
 const DEFAULT_SAMPLE_INLINE_PAYLOAD = {
   definitionPbir: {
@@ -382,6 +393,21 @@ function resolveAuthToken(): string | undefined {
 }
 
 function OrgsPbirRoute() {
+  const { t } = useTranslation();
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t('Language set to')} ${t(option.label)}`);
+      }}
+    >
+      <OrgsPbirPage />
+    </LanguageCookieProvider>
+  );
+}
+
+function OrgsPbirPage() {
+  const { t } = useTranslation();
   const params = useParams({ strict: false }) as { orgId?: string };
   const orgId = params?.orgId ?? '';
   const apiBaseUrl = useMemo(() => resolveApiBaseUrl(), []);
@@ -457,9 +483,9 @@ function OrgsPbirRoute() {
     const token = resolveAuthToken();
     if (!token) {
       throw new Error(
-        'No authentication token was found in browser storage. Please sign in again. ' +
-          'If you are already signed in, the token is stored under an unexpected key — ' +
-          'check your auth provider configuration.',
+        tNonHook(
+          'No authentication token was found in browser storage. Please sign in again. If you are already signed in, the token is stored under an unexpected key — check your auth provider configuration.',
+        ),
       );
     }
     return token;
@@ -477,7 +503,11 @@ function OrgsPbirRoute() {
 
     if (mode === 'filesystem') {
       if (!reportPath.trim()) {
-        throw new Error('Please provide a PBIR report path (.Report folder or PBIP directory).');
+        throw new Error(
+          tNonHook(
+            'Please provide a PBIR report path (.Report folder or PBIP directory).',
+          ),
+        );
       }
       base.reportPath = reportPath.trim();
       if (semanticModelPath.trim()) {
@@ -488,7 +518,9 @@ function OrgsPbirRoute() {
       try {
         parsedInline = JSON.parse(inlineJsonText);
       } catch {
-        throw new Error('Inline PBIR + TMDL payload must be valid JSON.');
+        throw new Error(
+          tNonHook('Inline PBIR + TMDL payload must be valid JSON.'),
+        );
       }
       base.inline = parsedInline;
     }
@@ -501,7 +533,7 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsConverting(true);
     try {
-      if (!pbirBase) throw new Error('Missing organization id in route.');
+      if (!pbirBase) throw new Error(t('Missing organization id in route.'));
       requireAuth();
       const payload = buildRequestPayload();
       const response = await fetch(`${pbirBase}/convert`, {
@@ -515,11 +547,16 @@ function OrgsPbirRoute() {
       if (!response.ok) {
         const serverMessage = Array.isArray(data?.message)
           ? data.message.join(', ')
-          : data?.message ?? `Conversion failed with HTTP status ${response.status}`;
+          : data?.message ??
+            t('Conversion failed with HTTP status {{status}}', {
+              status: response.status,
+            });
         if (response.status === 401) {
           throw new Error(
-            `Unauthorized (401). ${serverMessage}. Your session may have expired or the ` +
-              'auth token is not being sent — please sign in again.',
+            t(
+              'Unauthorized (401). {{message}}. Your session may have expired or the auth token is not being sent — please sign in again.',
+              { message: serverMessage },
+            ),
           );
         }
         throw new Error(serverMessage);
@@ -531,7 +568,7 @@ function OrgsPbirRoute() {
       setSelectedPageName(firstPage?.name ?? '');
       setSelectedVisualId(firstPage?.visuals[0]?.id ?? '');
       setActiveTab('overview');
-      setStatusMessage('Converted PBIR + TMDL into report-layout.json.');
+      setStatusMessage(t('Converted PBIR + TMDL into report-layout.json.'));
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -544,7 +581,7 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsValidating(true);
     try {
-      if (!pbirBase) throw new Error('Missing organization id in route.');
+      if (!pbirBase) throw new Error(t('Missing organization id in route.'));
       requireAuth();
       const payload = buildRequestPayload();
       const response = await fetch(`${pbirBase}/validate`, {
@@ -558,18 +595,23 @@ function OrgsPbirRoute() {
       if (!response.ok) {
         const serverMessage = Array.isArray(data?.message)
           ? data.message.join(', ')
-          : data?.message ?? `Validation failed with HTTP status ${response.status}`;
+          : data?.message ??
+            t('Validation failed with HTTP status {{status}}', {
+              status: response.status,
+            });
         if (response.status === 401) {
           throw new Error(
-            `Unauthorized (401). ${serverMessage}. Your session may have expired or the ` +
-              'auth token is not being sent — please sign in again.',
+            t(
+              'Unauthorized (401). {{message}}. Your session may have expired or the auth token is not being sent — please sign in again.',
+              { message: serverMessage },
+            ),
           );
         }
         throw new Error(serverMessage);
       }
 
       setValidation(data as ValidationResponse);
-      setStatusMessage('Source validation completed.');
+      setStatusMessage(t('Source validation completed.'));
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -582,7 +624,7 @@ function OrgsPbirRoute() {
     setStatusMessage(null);
     setIsLoadingCached(true);
     try {
-      if (!pbirBase) throw new Error('Missing organization id in route.');
+      if (!pbirBase) throw new Error(t('Missing organization id in route.'));
       requireAuth();
       const response = await fetch(`${pbirBase}/layout`, {
         method: 'GET',
@@ -593,14 +635,22 @@ function OrgsPbirRoute() {
       if (!response.ok) {
         if (response.status === 401) {
           throw new Error(
-            'Unauthorized (401). Your session may have expired or the auth token is not ' +
-              'being sent — please sign in again.',
+            t(
+              'Unauthorized (401). Your session may have expired or the auth token is not being sent — please sign in again.',
+            ),
           );
         }
-        throw new Error(data?.message ?? `Failed to load cached layout (${response.status})`);
+        throw new Error(
+          data?.message ??
+            t('Failed to load cached layout ({{status}})', {
+              status: response.status,
+            }),
+        );
       }
       if (!data?.available || !data?.layout) {
-        throw new Error(data?.message ?? 'No cached report-layout.json is available yet.');
+        throw new Error(
+          data?.message ?? t('No cached report-layout.json is available yet.'),
+        );
       }
       const loaded = data.layout as ReportLayoutJson;
       setLayout(loaded);
@@ -608,7 +658,7 @@ function OrgsPbirRoute() {
       setSelectedPageName(firstPage?.name ?? '');
       setSelectedVisualId(firstPage?.visuals[0]?.id ?? '');
       setActiveTab('overview');
-      setStatusMessage('Loaded latest report-layout.json from server cache.');
+      setStatusMessage(t('Loaded latest report-layout.json from server cache.'));
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     } finally {
@@ -621,9 +671,11 @@ function OrgsPbirRoute() {
     const serialized = JSON.stringify(layout, null, 2);
     try {
       await navigator.clipboard.writeText(serialized);
-      setStatusMessage('Copied report-layout.json to clipboard.');
+      setStatusMessage(t('Copied report-layout.json to clipboard.'));
     } catch {
-      setErrorMessage('Unable to access clipboard automatically; copy from the JSON tab.');
+      setErrorMessage(
+        t('Unable to access clipboard automatically; copy from the JSON tab.'),
+      );
     }
   };
 
@@ -639,42 +691,49 @@ function OrgsPbirRoute() {
     anchor.click();
     anchor.remove();
     URL.revokeObjectURL(url);
-    setStatusMessage(`Downloaded ${layout.report.id || 'pbir-report'}-report-layout.json.`);
+    setStatusMessage(
+      t('Downloaded {{fileName}}.', {
+        fileName: `${layout.report.id || 'pbir-report'}-report-layout.json`,
+      }),
+    );
   };
 
+  const activeLang = i18n.language || 'en';
+
   return (
-    <div className="min-h-screen bg-yellow-600 text-slate-600">
+    <div data-lang={activeLang} className="min-h-screen bg-yellow-600 text-slate-600">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Top Workspace Header & Navigation */}
         <div className="bg-yellow-600 border border-yellow-500 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-white-600 border border-indigo-500/30 font-medium">
-                Organization: {orgId || '—'}
+                {t('Organization')}: {orgId || '—'}
               </span>
               <span className="text-slate-400">•</span>
-              <span className="text-slate-400 font-mono">
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
-              </span>
+              <span className="text-slate-400 font-mono" />
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-white">
-              PBIR + TMDL Layout Converter
+              {t('PBIR + TMDL Layout Converter')}
             </h1>
             <p className="text-sm text-white-600">
-              Transform Power BI PBIR definitions and TMDL semantic models into a structured{' '}
-              <code className="text-white-600">report-layout.json</code> with binding resolution and
-              governance insights.
+              {t(
+                'Transform Power BI PBIR definitions and TMDL semantic models into a structured',
+              )}{' '}
+              <code className="text-white-600">report-layout.json</code>{' '}
+              {t('with binding resolution and governance insights.')}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <LanguageCookieSwitcher showLabel align="right" />
             {orgId && (
               <Link
                 to="/orgs/$orgId/dashboard"
                 params={{ orgId }}
                 className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
               >
-                Dashboard
+                {t('Dashboard')}
               </Link>
             )}
             <button
@@ -683,7 +742,7 @@ function OrgsPbirRoute() {
               disabled={isLoadingCached || !orgId}
               className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
-              {isLoadingCached ? 'Loading...' : 'Load Cached Layout'}
+              {isLoadingCached ? t('Loading...') : t('Load Cached Layout')}
             </button>
             <button
               type="button"
@@ -691,7 +750,7 @@ function OrgsPbirRoute() {
               disabled={isValidating || !orgId}
               className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
-              {isValidating ? 'Validating...' : 'Validate Source'}
+              {isValidating ? t('Validating...') : t('Validate Source')}
             </button>
             <button
               type="button"
@@ -699,7 +758,7 @@ function OrgsPbirRoute() {
               disabled={isConverting || !orgId}
               className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
-              {isConverting ? 'Converting...' : 'Convert to report-layout.json'}
+              {isConverting ? t('Converting...') : t('Convert to report-layout.json')}
             </button>
           </div>
         </div>
@@ -708,14 +767,14 @@ function OrgsPbirRoute() {
         {errorMessage && (
           <div className="rounded-xl bg-rose-350/60 border border-yellow-400/70 px-4 py-3 text-sm text-white-200 flex items-start justify-between gap-3">
             <div>
-              <strong className="font-semibold">Error:</strong> {errorMessage}
+              <strong className="font-semibold">{t('Error')}:</strong> {errorMessage}
             </div>
             <button
               type="button"
               onClick={() => setErrorMessage(null)}
               className="text-xs text-white-300 hover:text-white underline shrink-0"
             >
-              Dismiss
+              {t('Dismiss')}
             </button>
           </div>
         )}
@@ -728,7 +787,7 @@ function OrgsPbirRoute() {
               onClick={() => setStatusMessage(null)}
               className="text-xs text-emerald-300 hover:text-white underline shrink-0"
             >
-              Dismiss
+              {t('Dismiss')}
             </button>
           </div>
         )}
@@ -738,7 +797,7 @@ function OrgsPbirRoute() {
           <div className="rounded-xl bg-slate-900 border border-slate-800 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-semibold text-white">
-                Source Validation:{' '}
+                {t('Source Validation')}:{' '}
                 <span
                   className={`ml-1 px-2 py-0.5 rounded text-xs font-mono ${
                     validation.valid
@@ -746,13 +805,15 @@ function OrgsPbirRoute() {
                       : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'
                   }`}
                 >
-                  {validation.valid ? 'VALID' : 'INVALID'}
+                  {validation.valid ? t('VALID') : t('INVALID')}
                 </span>
               </div>
               <div className="text-xs text-slate-400">
-                Mode: <span className="text-slate-200 font-mono">{validation.mode}</span> • Pages:{' '}
-                <span className="text-slate-200">{validation.pageCount}</span> • Visuals:{' '}
-                <span className="text-slate-200">{validation.visualCount}</span> • TMDL Files:{' '}
+                {t('Mode')}:{' '}
+                <span className="text-slate-200 font-mono">{validation.mode}</span> •{' '}
+                {t('Pages')}: <span className="text-slate-200">{validation.pageCount}</span> •{' '}
+                {t('Visuals')}: <span className="text-slate-200">{validation.visualCount}</span> •{' '}
+                {t('TMDL Files')}:{' '}
                 <span className="text-slate-200">{validation.tmdlFileCount}</span>
               </div>
             </div>
@@ -781,7 +842,7 @@ function OrgsPbirRoute() {
           <section className="lg:col-span-5 bg-yellow-600 border border-yellow-500 rounded-xl p-5 space-y-4 h-fit">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-white-600">
-                Source Configuration
+                {t('Source Configuration')}
               </h2>
               <div className="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
                 <button
@@ -793,7 +854,7 @@ function OrgsPbirRoute() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Inline
+                  {t('Inline')}
                 </button>
                 <button
                   type="button"
@@ -804,7 +865,7 @@ function OrgsPbirRoute() {
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  Filesystem
+                  {t('Filesystem')}
                 </button>
               </div>
             </div>
@@ -813,25 +874,25 @@ function OrgsPbirRoute() {
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    PBIR Report Path (.Report or PBIP directory) *
+                    {t('PBIR Report Path (.Report or PBIP directory) *')}
                   </label>
                   <input
                     type="text"
                     value={reportPath}
                     onChange={(e) => setReportPath(e.target.value)}
-                    placeholder="projects/Sales.Report"
+                    placeholder={t('projects/Sales.Report')}
                     className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
-                    Semantic Model / TMDL Path (optional)
+                    {t('Semantic Model / TMDL Path (optional)')}
                   </label>
                   <input
                     type="text"
                     value={semanticModelPath}
                     onChange={(e) => setSemanticModelPath(e.target.value)}
-                    placeholder="/projects/Sales.SemanticModel/definition"
+                    placeholder={t('/projects/Sales.SemanticModel/definition')}
                     className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
@@ -840,7 +901,7 @@ function OrgsPbirRoute() {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-medium text-white-600">
-                    Inline PBIR + TMDL Payload (JSON)
+                    {t('Inline PBIR + TMDL Payload (JSON)')}
                   </label>
                   <button
                     type="button"
@@ -849,7 +910,7 @@ function OrgsPbirRoute() {
                     }
                     className="text-xs text-white-600 hover:text-indigo-300"
                   >
-                    Reset Sample
+                    {t('Reset Sample')}
                   </button>
                 </div>
                 <textarea
@@ -865,25 +926,25 @@ function OrgsPbirRoute() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
                 <label className="block text-xs font-medium text-white-600 mb-1">
-                  Report ID Override
+                  {t('Report ID Override')}
                 </label>
                 <input
                   type="text"
                   value={reportId}
                   onChange={(e) => setReportId(e.target.value)}
-                  placeholder="sales-exec-report"
+                  placeholder={t('sales-exec-report')}
                   className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
                 />
               </div>
               <div>
                 <label className="block text-xs font-medium text-white-600 mb-1">
-                  Report Name Override
+                  {t('Report Name Override')}
                 </label>
                 <input
                   type="text"
                   value={reportName}
                   onChange={(e) => setReportName(e.target.value)}
-                  placeholder="Executive Sales Layout"
+                  placeholder={t('Executive Sales Layout')}
                   className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
                 />
               </div>
@@ -897,7 +958,7 @@ function OrgsPbirRoute() {
                   onChange={(e) => setIncludeSemanticDetails(e.target.checked)}
                   className="rounded border-slate-600 bg-slate-950 text-white-600 focus:ring-indigo-500"
                 />
-                Include Semantic Model
+                {t('Include Semantic Model')}
               </label>
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
@@ -906,7 +967,7 @@ function OrgsPbirRoute() {
                   onChange={(e) => setIncludeDiagnostics(e.target.checked)}
                   className="rounded border-slate-600 bg-slate-950 text-white-600 focus:ring-indigo-500"
                 />
-                Include Diagnostics
+                {t('Include Diagnostics')}
               </label>
             </div>
           </section>
@@ -916,12 +977,17 @@ function OrgsPbirRoute() {
             {!layout ? (
               <div className="min-h-96 flex flex-col items-center justify-center text-center p-8 border border-dashed border-yellow-500 rounded-xl">
                 <div className="text-base font-semibold text-white-600">
-                  Ready to generate <code className="text-white-600">report-layout.json</code>
+                  {t('Ready to generate')}{' '}
+                  <code className="text-white-600">report-layout.json</code>
                 </div>
                 <p className="text-sm text-white-600 max-w-md mt-2">
-                  Run <strong className="text-white-600">Convert to report-layout.json</strong>{' '}
-                  using your inline PBIR + TMDL definition or filesystem path, or load the latest
-                  layout from cache.
+                  {t('Run')}{' '}
+                  <strong className="text-white-600">
+                    {t('Convert to report-layout.json')}
+                  </strong>{' '}
+                  {t(
+                    'using your inline PBIR + TMDL definition or filesystem path, or load the latest layout from cache.',
+                  )}
                 </p>
               </div>
             ) : (
@@ -929,18 +995,24 @@ function OrgsPbirRoute() {
                 {/* KPI Strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
-                    <div className="text-[11px] uppercase tracking-wider text-slate-400">Pages</div>
-                    <div className="text-xl font-bold text-white mt-0.5">{layout.pages.length}</div>
-                  </div>
-                  <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
                     <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                      Visuals
+                      {t('Pages')}
                     </div>
-                    <div className="text-xl font-bold text-white mt-0.5">{totalVisuals}</div>
+                    <div className="text-xl font-bold text-white mt-0.5">
+                      {layout.pages.length}
+                    </div>
                   </div>
                   <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
                     <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                      TMDL Measures
+                      {t('Visuals')}
+                    </div>
+                    <div className="text-xl font-bold text-white mt-0.5">
+                      {totalVisuals}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
+                    <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                      {t('TMDL Measures')}
                     </div>
                     <div className="text-xl font-bold text-indigo-300 mt-0.5">
                       {layout.semanticModel?.totalMeasures ?? 0}
@@ -948,7 +1020,7 @@ function OrgsPbirRoute() {
                   </div>
                   <div className="rounded-lg bg-slate-950 border border-slate-800 p-3">
                     <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                      Diagnostics
+                      {t('Diagnostics')}
                     </div>
                     <div className="text-xl font-bold text-amber-300 mt-0.5">
                       {layout.diagnostics?.length ?? 0}
@@ -961,14 +1033,17 @@ function OrgsPbirRoute() {
                   <div className="flex flex-wrap gap-1">
                     {(
                       [
-                        { id: 'overview', label: 'Overview' },
-                        { id: 'pages', label: `Pages (${layout.pages.length})` },
+                        { id: 'overview', label: t('Overview') },
+                        {
+                          id: 'pages',
+                          label: `${t('Pages')} (${layout.pages.length})`,
+                        },
                         {
                           id: 'semantic',
-                          label: `Semantic (${layout.semanticModel?.tables.length ?? 0})`,
+                          label: `${t('Semantic')} (${layout.semanticModel?.tables.length ?? 0})`,
                         },
-                        { id: 'governance', label: 'Governance' },
-                        { id: 'json', label: 'JSON' },
+                        { id: 'governance', label: t('Governance') },
+                        { id: 'json', label: t('JSON') },
                       ] as Array<{ id: ActiveTab; label: string }>
                     ).map((tab) => (
                       <button
@@ -992,14 +1067,14 @@ function OrgsPbirRoute() {
                       onClick={handleCopyJson}
                       className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700 transition-colors"
                     >
-                      Copy JSON
+                      {t('Copy JSON')}
                     </button>
                     <button
                       type="button"
                       onClick={handleDownloadJson}
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white transition-colors"
                     >
-                      Download JSON
+                      {t('Download JSON')}
                     </button>
                   </div>
                 </div>
@@ -1008,29 +1083,32 @@ function OrgsPbirRoute() {
                 {activeTab === 'overview' && (
                   <div className="space-y-4">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2.5">
-                      <div className="text-sm font-semibold text-white">Report Summary</div>
+                      <div className="text-sm font-semibold text-white">
+                        {t('Report Summary')}
+                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-300">
                         <div>
-                          <span className="text-slate-500">Report ID:</span>{' '}
+                          <span className="text-slate-500">{t('Report ID')}:</span>{' '}
                           <span className="font-mono">{layout.report.id}</span>
                         </div>
                         <div>
-                          <span className="text-slate-500">Report Name:</span> {layout.report.name}
+                          <span className="text-slate-500">{t('Report Name')}:</span>{' '}
+                          {layout.report.name}
                         </div>
                         <div>
-                          <span className="text-slate-500">Active Page:</span>{' '}
-                          {layout.report.activePageName ?? 'Default'}
+                          <span className="text-slate-500">{t('Active Page')}:</span>{' '}
+                          {layout.report.activePageName ?? t('Default')}
                         </div>
                         <div>
-                          <span className="text-slate-500">Default Canvas:</span>{' '}
+                          <span className="text-slate-500">{t('Default Canvas')}:</span>{' '}
                           {layout.report.defaultCanvas.width} × {layout.report.defaultCanvas.height}
                         </div>
                         <div>
-                          <span className="text-slate-500">Theme:</span>{' '}
-                          {layout.report.themeName ?? 'Standard'}
+                          <span className="text-slate-500">{t('Theme')}:</span>{' '}
+                          {layout.report.themeName ?? t('Standard')}
                         </div>
                         <div>
-                          <span className="text-slate-500">Bookmarks:</span>{' '}
+                          <span className="text-slate-500">{t('Bookmarks')}:</span>{' '}
                           {layout.bookmarks.length}
                         </div>
                       </div>
@@ -1039,7 +1117,7 @@ function OrgsPbirRoute() {
                     {layout.diagnostics && layout.diagnostics.length > 0 && (
                       <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
                         <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">
-                          Layout & Binding Diagnostics ({layout.diagnostics.length})
+                          {t('Layout & Binding Diagnostics')} ({layout.diagnostics.length})
                         </div>
                         <ul className="space-y-1.5 text-xs">
                           {layout.diagnostics.map((d, i) => (
@@ -1083,11 +1161,11 @@ function OrgsPbirRoute() {
                         <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2.5">
                           <div className="flex items-center justify-between text-xs text-slate-400">
                             <span>
-                              Canvas Wireframe:{' '}
+                              {t('Canvas Wireframe')}:{' '}
                               <strong className="text-slate-200">{activePage.displayName}</strong>
                             </span>
                             <span className="font-mono">
-                              {activePage.width} × {activePage.height} px
+                              {activePage.width} × {activePage.height} {t('px')}
                             </span>
                           </div>
 
@@ -1157,7 +1235,7 @@ function OrgsPbirRoute() {
                         <div className="space-y-2">
                           {activePage.visuals.length === 0 ? (
                             <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 text-xs text-slate-500">
-                              No visuals defined on this page.
+                              {t('No visuals defined on this page.')}
                             </div>
                           ) : (
                             activePage.visuals.map((v) => (
@@ -1195,7 +1273,7 @@ function OrgsPbirRoute() {
                                         }`}
                                       >
                                         {b.role}: {b.entity ? `${b.entity}.` : ''}
-                                        {b.property ?? 'unknown'} ({b.fieldType})
+                                        {b.property ?? t('unknown')} ({b.fieldType})
                                       </span>
                                     ))}
                                   </div>
@@ -1214,7 +1292,7 @@ function OrgsPbirRoute() {
                   <div className="space-y-3">
                     {!layout.semanticModel ? (
                       <div className="text-xs text-slate-400 p-4 rounded-lg bg-slate-950 border border-slate-800">
-                        Semantic model summary was omitted from the conversion output.
+                        {t('Semantic model summary was omitted from the conversion output.')}
                       </div>
                     ) : (
                       layout.semanticModel.tables.map((tbl) => (
@@ -1225,10 +1303,11 @@ function OrgsPbirRoute() {
                           <div className="flex items-center justify-between">
                             <div className="font-semibold text-white text-sm">{tbl.name}</div>
                             <div className="text-xs text-slate-400">
-                              {tbl.columns.length} columns • {tbl.measures.length} measures
+                              {tbl.columns.length} {t('columns')} • {tbl.measures.length}{' '}
+                              {t('measures')}
                             </div>
                           </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
                           {tbl.columns.length > 0 && (
                             <div className="flex flex-wrap gap-1.5">
                               {tbl.columns.map((c) => (
@@ -1275,9 +1354,13 @@ function OrgsPbirRoute() {
                 {activeTab === 'governance' && (
                   <div className="space-y-3 text-xs">
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
-                      <div className="font-semibold text-white text-sm">Table Usage</div>
+                      <div className="font-semibold text-white text-sm">
+                        {t('Table Usage')}
+                      </div>
                       {Object.keys(layout.governanceIndex.tableUsage).length === 0 ? (
-                        <div className="text-slate-500">No table references detected.</div>
+                        <div className="text-slate-500">
+                          {t('No table references detected.')}
+                        </div>
                       ) : (
                         <div className="space-y-1.5">
                           {Object.entries(layout.governanceIndex.tableUsage).map(([tbl, info]) => (
@@ -1287,7 +1370,8 @@ function OrgsPbirRoute() {
                             >
                               <span className="font-mono text-slate-200">{tbl}</span>
                               <span className="text-slate-400">
-                                {info.visualCount} visuals across {info.pageCount} page(s)
+                                {info.visualCount} {t('visuals across')} {info.pageCount}{' '}
+                                {t('page(s)')}
                               </span>
                             </div>
                           ))}
@@ -1297,12 +1381,12 @@ function OrgsPbirRoute() {
 
                     <div className="rounded-lg bg-slate-950 border border-slate-800 p-4 space-y-2">
                       <div className="font-semibold text-amber-300 text-sm">
-                        Unreferenced TMDL Measures (
+                        {t('Unreferenced TMDL Measures')} (
                         {layout.governanceIndex.unreferencedMeasures.length})
                       </div>
                       {layout.governanceIndex.unreferencedMeasures.length === 0 ? (
                         <div className="text-emerald-400">
-                          All parsed measures are referenced by at least one visual.
+                          {t('All parsed measures are referenced by at least one visual.')}
                         </div>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">

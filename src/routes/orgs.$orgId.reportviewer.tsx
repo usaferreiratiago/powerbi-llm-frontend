@@ -1,12 +1,23 @@
+// src/routes/orgs.$orgId.reportviewer.tsx
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
+import { toast as sonnerToast } from "sonner";
+import {
+  LanguageCookieProvider,
+  LanguageCookieSwitcher,
+} from "@/components/app/LanguageCookieManager";
+import i18n from "@/i18n";
 import { session, type Role } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/reportviewer")({
-  component: ReportViewerPage,
+  component: ReportViewerRouteComponent,
 });
 
 /* -------------------------------------------------------------------------- */
@@ -83,6 +94,11 @@ type RenderedReportLayoutResponse = {
   activePage: RenderedPageView;
   pages: RenderedPageView[];
 };
+
+const tNonHook = (
+  key: string,
+  options?: Record<string, string | number>,
+): string => i18n.t(key, { defaultValue: key, ...options });
 
 /* -------------------------------------------------------------------------- */
 /* Default Layout JSON (product-report-layout.json structure)                 */
@@ -361,7 +377,9 @@ async function renderReportLayoutRequest(payload: {
   });
 
   if (!res.ok) {
-    let message = res.statusText || `Request failed (${res.status})`;
+    let message =
+      res.statusText ||
+      tNonHook("Request failed ({{status}})", { status: res.status });
     try {
       const errBody = (await res.json()) as { message?: string | string[] };
       if (errBody.message) {
@@ -383,9 +401,10 @@ async function renderReportLayoutRequest(payload: {
 /* -------------------------------------------------------------------------- */
 
 function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
+  const { t } = useTranslation();
   const type = visual.visualType;
-  const primaryMeasure = visual.measures[0]?.field ?? "Measure";
-  const primaryCategory = visual.categories[0]?.field ?? "Category";
+  const primaryMeasure = visual.measures[0]?.field ?? t("Measure");
+  const primaryCategory = visual.categories[0]?.field ?? t("Category");
 
   if (type === "card" || type === "kpi") {
     return (
@@ -398,13 +417,13 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
         </span>
         {type === "kpi" && (
           <span className="mt-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            +8.4% vs target
+            {t("+8.4% vs target")}
           </span>
         )}
       </div>
     );
   }
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
   if (type === "clusteredColumnChart") {
     const bars = [42, 74, 58, 91, 66, 83];
     return (
@@ -419,7 +438,7 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
           ))}
         </div>
         <span className="truncate font-mono text-[10px] text-neutral-500">
-          Axis: {primaryCategory} · Value: {primaryMeasure}
+          {t("Axis")}: {primaryCategory} · {t("Value")}: {primaryMeasure}
         </span>
       </div>
     );
@@ -460,23 +479,26 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
           />
         </svg>
         <span className="truncate font-mono text-[10px] text-neutral-500">
-          Trend: {primaryMeasure} over {primaryCategory}
+          {t("Trend")}: {primaryMeasure} {t("over")} {primaryCategory}
         </span>
       </div>
     );
   }
 
   // Default: tableEx / matrix preview
+  const fallbackHeaders = [t("Column"), t("Value")];
   const headers = [
     ...visual.categories.map((c) => c.field.trim()),
     ...visual.measures.map((m) => m.field.trim()),
   ];
+  const displayHeaders = headers.length > 0 ? headers : fallbackHeaders;
+
   return (
     <div className="h-full overflow-auto px-3 py-1.5 text-[11px]">
       <table className="w-full text-left font-mono">
         <thead>
           <tr className="border-b border-neutral-200 text-neutral-500 dark:border-neutral-800">
-            {(headers.length > 0 ? headers : ["Column", "Value"]).map((h) => (
+            {displayHeaders.map((h) => (
               <th key={h} className="py-1 pr-3 font-medium">
                 {h}
               </th>
@@ -486,15 +508,16 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
         <tbody className="divide-y divide-neutral-100 dark:divide-neutral-900">
           {[1, 2].map((row) => (
             <tr key={row}>
-              {(headers.length > 0 ? headers : ["Column", "Value"]).map(
-                (h, cIdx) => (
-                  <td key={`${row}-${h}`} className="py-1 pr-3 text-neutral-600 dark:text-neutral-300">
-                    {cIdx < visual.categories.length
-                      ? `Item ${row}`
-                      : (row * 412.5).toFixed(2)}
-                  </td>
-                ),
-              )}
+              {displayHeaders.map((h, cIdx) => (
+                <td
+                  key={`${row}-${h}`}
+                  className="py-1 pr-3 text-neutral-600 dark:text-neutral-300"
+                >
+                  {cIdx < visual.categories.length
+                    ? `${t("Item")} ${row}`
+                    : (row * 412.5).toFixed(2)}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>
@@ -507,10 +530,26 @@ function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
 /* Page Component                                                             */
 /* -------------------------------------------------------------------------- */
 
+function ReportViewerRouteComponent() {
+  const { t } = useTranslation();
+
+  return (
+    <LanguageCookieProvider
+      onLanguageChanged={(option) => {
+        sonnerToast.success(`${t("Language set to")} ${t(option.label)}`);
+      }}
+    >
+      <ReportViewerPage />
+    </LanguageCookieProvider>
+  );
+}
+
 function ReportViewerPage() {
+  const { t } = useTranslation();
+
   useEffect(() => {
-    document.title = "Report Layout Viewer — Ledger";
-  }, []);
+    document.title = t("Report Layout Viewer — Ledger");
+  }, [t]);
 
   Route.useParams() as { orgId: string; role?: Role };
 
@@ -557,7 +596,7 @@ function ReportViewerPage() {
         setErrorMessage(
           err instanceof Error
             ? err.message
-            : "Failed to parse or render report layout JSON.",
+            : tNonHook("Failed to parse or render report layout JSON."),
         );
       } finally {
         setRendering(false);
@@ -614,22 +653,28 @@ function ReportViewerPage() {
     rendered?.activePage.visuals[0] ??
     null;
 
+  const activeLang = i18n.language || "en";
+
   return (
-    <div className="space-y-8">
+    <div data-lang={activeLang} className="space-y-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Microsoft Fabric Report Layout Viewer
+            {t("Microsoft Fabric Report Layout Viewer")}
           </h1>
           <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-            Interactive canvas preview and metadata inspector for generated
-            Fabric report layouts (<span className="font-mono">{sourceFileName}</span>).
+            {t(
+              "Interactive canvas preview and metadata inspector for generated Fabric report layouts",
+            )}{" "}
+            (<span className="font-mono">{sourceFileName}</span>).
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <LanguageCookieSwitcher showLabel align="right" />
+
           <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">
-            Upload Layout JSON
+            {t("Upload Layout JSON")}
             <input
               type="file"
               accept=".json,application/json"
@@ -643,12 +688,10 @@ function ReportViewerPage() {
             onClick={() => setShowJsonEditor((prev) => !prev)}
             className="rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800"
           >
-            {showJsonEditor ? "Hide Layout JSON" : "Edit Layout JSON"}
+            {showJsonEditor ? t("Hide Layout JSON") : t("Edit Layout JSON")}
           </button>
         </div>
       </header>
-
-      {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
 
       {errorMessage && (
         <div
@@ -665,13 +708,15 @@ function ReportViewerPage() {
           className="space-y-3 rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">Report Layout JSON Source</h2>
+            <h2 className="text-sm font-semibold">
+              {t("Report Layout JSON Source")}
+            </h2>
             <button
               type="submit"
               disabled={rendering}
               className="rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {rendering ? "Rendering..." : "Render Layout"}
+              {rendering ? t("Rendering...") : t("Render Layout")}
             </button>
           </div>
           <textarea
@@ -694,7 +739,9 @@ function ReportViewerPage() {
                   {rendered.artifactType}
                 </span>
                 <span className="rounded bg-neutral-100 px-2 py-0.5 font-mono text-xs dark:bg-neutral-800">
-                  {rendered.aiUsed ? "AI Generated" : "TMDL Heuristic"}
+                  {rendered.aiUsed
+                    ? t("AI Generated")
+                    : t("TMDL Heuristic")}
                 </span>
               </div>
               <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400">
@@ -705,13 +752,15 @@ function ReportViewerPage() {
             <div className="flex flex-wrap items-center gap-3">
               {rendered.availableBookmarks.length > 0 && (
                 <label className="flex items-center gap-2 text-xs">
-                  <span className="font-medium text-neutral-500">Bookmark:</span>
+                  <span className="font-medium text-neutral-500">
+                    {t("Bookmark")}:
+                  </span>
                   <select
                     value={selectedBookmarkName}
                     onChange={(e) => handleSelectBookmark(e.target.value)}
                     className="rounded-md border border-neutral-300 bg-transparent px-2.5 py-1.5 text-xs dark:border-neutral-700"
                   >
-                    <option value="">Default State</option>
+                    <option value="">{t("Default State")}</option>
                     {rendered.availableBookmarks.map((bm) => (
                       <option key={bm.name} value={bm.name}>
                         {bm.displayName}
@@ -744,17 +793,17 @@ function ReportViewerPage() {
           <section className="space-y-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-500">
               <span>
-                Page:{" "}
+                {t("Page")}:{" "}
                 <strong className="text-neutral-800 dark:text-neutral-200">
                   {rendered.activePage.displayName}
                 </strong>{" "}
                 ({rendered.activePage.name})
               </span>
               <span className="font-mono">
-                Canvas: {rendered.activePage.width}×{rendered.activePage.height} ·{" "}
-                {rendered.activePage.displayOption} ·{" "}
-                {rendered.activePage.visibleVisualCount}/
-                {rendered.activePage.visualCount} visible
+                {t("Canvas")}: {rendered.activePage.width}×
+                {rendered.activePage.height} · {rendered.activePage.displayOption}{" "}
+                · {rendered.activePage.visibleVisualCount}/
+                {rendered.activePage.visualCount} {t("visible")}
               </span>
             </div>
 
@@ -811,12 +860,12 @@ function ReportViewerPage() {
               </div>
             </div>
           </section>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           {/* Visual & Semantic Model Inspector */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="space-y-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Selected Visual Container
+                {t("Selected Visual Container")}
               </h3>
               {activeVisual ? (
                 <div className="space-y-3 text-xs">
@@ -831,25 +880,27 @@ function ReportViewerPage() {
 
                   <div className="grid grid-cols-2 gap-2 rounded bg-neutral-50 p-3 font-mono dark:bg-neutral-900/60">
                     <div>
-                      Type: <strong>{activeVisual.visualType}</strong>
+                      {t("Type")}: <strong>{activeVisual.visualType}</strong>
                     </div>
                     <div>
-                      Generator:{" "}
-                      <strong>{activeVisual.howCreated ?? "Manual"}</strong>
+                      {t("Generator")}:{" "}
+                      <strong>
+                        {activeVisual.howCreated ?? t("Manual")}
+                      </strong>
                     </div>
                     <div>
-                      Coords: ({activeVisual.position.x},{" "}
+                      {t("Coords")}: ({activeVisual.position.x},{" "}
                       {activeVisual.position.y}, z={activeVisual.position.z})
                     </div>
                     <div>
-                      Size: {activeVisual.position.width}×
+                      {t("Size")}: {activeVisual.position.width}×
                       {activeVisual.position.height}
                     </div>
                   </div>
 
                   <div>
                     <p className="mb-1 font-medium text-neutral-500">
-                      Measures Bound
+                      {t("Measures Bound")}
                     </p>
                     {activeVisual.measures.length > 0 ? (
                       <ul className="space-y-1 font-mono">
@@ -860,13 +911,13 @@ function ReportViewerPage() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-neutral-500">None</p>
+                      <p className="text-neutral-500">{t("None")}</p>
                     )}
                   </div>
 
                   <div>
                     <p className="mb-1 font-medium text-neutral-500">
-                      Categories / Columns Bound
+                      {t("Categories / Columns Bound")}
                     </p>
                     {activeVisual.categories.length > 0 ? (
                       <ul className="space-y-1 font-mono">
@@ -877,27 +928,29 @@ function ReportViewerPage() {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-neutral-500">None</p>
+                      <p className="text-neutral-500">{t("None")}</p>
                     )}
                   </div>
                 </div>
               ) : (
                 <p className="text-xs text-neutral-500">
-                  Click any visual container on the canvas to inspect its
-                  bindings.
+                  {t(
+                    "Click any visual container on the canvas to inspect its bindings.",
+                  )}
                 </p>
               )}
             </section>
 
             <section className="space-y-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
               <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
-                Semantic Model Metadata ({rendered.semanticBindings.tables.join(", ") || "Model"})
+                {t("Semantic Model Metadata")} (
+                {rendered.semanticBindings.tables.join(", ") || t("Model")})
               </h3>
 
               <div className="space-y-3 text-xs">
                 <div>
                   <p className="mb-1 font-medium text-neutral-500">
-                    Measures ({rendered.semanticBindings.measures.length})
+                    {t("Measures")} ({rendered.semanticBindings.measures.length})
                   </p>
                   <ul className="space-y-1.5">
                     {rendered.semanticBindings.measures.map((m) => (
@@ -920,7 +973,7 @@ function ReportViewerPage() {
 
                 <div>
                   <p className="mb-1 font-medium text-neutral-500">
-                    Columns ({rendered.semanticBindings.columns.length})
+                    {t("Columns")} ({rendered.semanticBindings.columns.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {rendered.semanticBindings.columns.map((c) => (

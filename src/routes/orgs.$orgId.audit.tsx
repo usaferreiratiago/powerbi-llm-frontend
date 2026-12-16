@@ -612,7 +612,7 @@ function AuditPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
 
           <button
             type="button"

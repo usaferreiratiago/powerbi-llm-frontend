@@ -706,7 +706,7 @@ function MembersPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           {canManage && (
             <button
               type="button"

@@ -875,7 +875,7 @@ function TmdlPage() {
             {t('Glossary Terms Loaded')}:{' '}
             <span className="font-semibold">{glossaryTerms.length}</span>
           </div>
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
         </div>
       </header>
 

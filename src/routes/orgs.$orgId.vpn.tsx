@@ -511,7 +511,7 @@ function OrgVpnPage() {
           </p>
         </div>
 
-        <LanguageCookieSwitcher showLabel align="right" />
+        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </header>
 
       {banner && (

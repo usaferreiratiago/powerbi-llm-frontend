@@ -405,7 +405,7 @@ function ReportBuilderPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           <button
             type="button"
             onClick={() => void loadTmdlDocuments()}

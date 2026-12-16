@@ -913,7 +913,7 @@ function CompanyPage() {
               {t('Last updated')}: {lastUpdatedText}
             </span>
           )}
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
         </div>
       </header>
 

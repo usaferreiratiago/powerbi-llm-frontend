@@ -71,7 +71,7 @@ function Overview() {
   return (
     <div data-lang={activeLang}>
       <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        <LanguageCookieSwitcher showLabel align="right" />
+        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </div>
       <PageHeader
         title={org.data?.name ?? t("Overview")}

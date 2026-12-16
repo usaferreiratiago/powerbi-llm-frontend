@@ -208,7 +208,7 @@ function ModelDetail() {
           <ArrowLeft className="size-4" />
           {t("Models")}
         </Link>
-        <LanguageCookieSwitcher showLabel align="right" />
+        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </div>
 
       <div className="mb-8 grid gap-4 sm:flex sm:items-start sm:justify-between">

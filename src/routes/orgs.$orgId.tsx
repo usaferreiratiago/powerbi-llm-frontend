@@ -383,7 +383,7 @@ function OrgLayout() {
       <header className="flex items-center justify-between border-b bg-sidebar px-4 py-3 lg:hidden">
         <Logo className="text-sidebar-accent-foreground" />
         <div className="flex items-center gap-2">
-          <LanguageCookieSwitcher align="right" />
+          {/* <LanguageCookieSwitcher align="right" /> */}
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
               <Button

@@ -1027,7 +1027,7 @@ function AiSettingsPage() {
               </span>
             </div>
           )}
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
         </div>
       </header>
 

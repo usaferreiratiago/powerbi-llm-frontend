@@ -671,7 +671,7 @@ function ReportViewerPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
 
           <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">
             {t("Upload Layout JSON")}

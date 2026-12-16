@@ -54,6 +54,23 @@ export interface McpManifestResponse {
   tools: McpToolDefinition[];
 }
 
+export interface OptimizeMeasuresResponse {
+  organizationId: string;
+  semanticModelId?: string;
+  processedCount: number;
+  items?: Array<{
+    sourceMeasureId: string;
+    improvedRecordId: string;
+    name: string;
+    originalExpression?: string;
+    expression?: string;
+    improvementPercentage: number;
+    description: string | null;
+    improvementComparison: string | null;
+    findings: DaxRuleFinding[];
+  }>;
+}
+
 interface SemanticModelOption {
   id: string;
   name: string;
@@ -94,18 +111,25 @@ function resolveAuthToken(): string | null {
   return null;
 }
 
-async function apiRequest<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
+function buildAuthHeaders(extra?: HeadersInit): Record<string, string> {
   const token = resolveAuthToken();
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(init?.headers as Record<string, string> | undefined),
+    ...(extra as Record<string, string> | undefined),
   };
   if (token && !headers.Authorization) {
     headers.Authorization = `Bearer ${token}`;
   }
+  return headers;
+}
+
+async function apiRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const headers = buildAuthHeaders({
+    'Content-Type': 'application/json',
+    ...init?.headers,
+  });
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -161,7 +185,9 @@ function normalizeSynonyms(value: unknown): string[] {
   return [];
 }
 
-function severityBadgeStyle(severity: DaxRuleFinding['severity']): React.CSSProperties {
+function severityBadgeStyle(
+  severity: DaxRuleFinding['severity'],
+): React.CSSProperties {
   if (severity === 'HIGH') {
     return {
       backgroundColor: '#fef2f2',
@@ -211,14 +237,19 @@ export function MeasuresImprovedAiPage() {
   const [isOptimizing, setIsOptimizing] = useState<boolean>(false);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [isExportingTmdl, setIsExportingTmdl] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // MCP state
-  const [mcpManifest, setMcpManifest] = useState<McpManifestResponse | null>(null);
+  const [mcpManifest, setMcpManifest] = useState<McpManifestResponse | null>(
+    null,
+  );
   const [optimizeModelId, setOptimizeModelId] = useState<string>('');
   const [selectedMeasureIds, setSelectedMeasureIds] = useState<string[]>([]);
   const [overwriteExisting, setOverwriteExisting] = useState<boolean>(true);
+  const [lastBatchResult, setLastBatchResult] =
+    useState<OptimizeMeasuresResponse | null>(null);
 
   // Live DAX Analyzer state (via MCP tools/call -> analyze_dax_measure)
   const [analyzerName, setAnalyzerName] = useState<string>('Gross Margin %');
@@ -255,9 +286,9 @@ export function MeasuresImprovedAiPage() {
     try {
       const modelsRes = await apiRequest<
         SemanticModelOption[] | { items?: SemanticModelOption[] }
-      >(`/api/v1/semantic-models?organizationId=${encodeURIComponent(orgId)}`).catch(
-        () => [],
-      );
+      >(
+        `/api/v1/semantic-models?organizationId=${encodeURIComponent(orgId)}`,
+      ).catch(() => []);
       const modelsList = Array.isArray(modelsRes)
         ? modelsRes
         : Array.isArray(modelsRes?.items)
@@ -355,7 +386,7 @@ export function MeasuresImprovedAiPage() {
   };
 
   /* ------------------------------------------------------------------------ */
-  /* MCP Actions                                                              */
+  /* MCP & TMDL Export Actions                                                */
   /* ------------------------------------------------------------------------ */
 
   const handleRunDaxAnalyzer = async (e: React.FormEvent) => {
@@ -415,10 +446,7 @@ export function MeasuresImprovedAiPage() {
     setEditingRecord(null);
     setFormName(analysisResult.measureName);
     setFormSemanticModelId(
-      selectedModelFilter ||
-        optimizeModelId ||
-        semanticModels[0]?.id ||
-        '',
+      selectedModelFilter || optimizeModelId || semanticModels[0]?.id || '',
     );
     setFormSourceMeasureId('');
     setFormExpression(analysisResult.improvedExpression);
@@ -435,6 +463,7 @@ export function MeasuresImprovedAiPage() {
     setIsOptimizing(true);
     setErrorMsg(null);
     setSuccessMsg(null);
+    setLastBatchResult(null);
 
     try {
       const payload: {
@@ -453,15 +482,17 @@ export function MeasuresImprovedAiPage() {
         payload.measureIds = selectedMeasureIds;
       }
 
-      const result = await apiRequest<{
-        processedCount: number;
-      }>('/api/v1/measures-improved-ai/mcp/optimize-measures', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      const result = await apiRequest<OptimizeMeasuresResponse>(
+        '/api/v1/measures-improved-ai/mcp/optimize-measures',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+      );
 
+      setLastBatchResult(result);
       setSuccessMsg(
-        `MCP DAX optimizer processed ${result.processedCount} measure(s) for organization ${orgId}.`,
+        `MCP DAX optimizer iterated through ${result.processedCount} measure expression(s) one by one and saved the AI-improved DAX expressions into MeasuresImprovedAi.`,
       );
       await loadImprovedMeasures();
     } catch (err) {
@@ -472,6 +503,61 @@ export function MeasuresImprovedAiPage() {
       );
     } finally {
       setIsOptimizing(false);
+    }
+  };
+
+  const handleExportMeasureTmdl = async () => {
+    setIsExportingTmdl(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    try {
+      const params = new URLSearchParams({ organizationId: orgId });
+      if (selectedModelFilter) {
+        params.set('semanticModelId', selectedModelFilter);
+      }
+      if (onlyApproved) {
+        params.set('approvedOnly', 'true');
+      }
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/measures-improved-ai/export/tmdl?${params.toString()}`,
+        {
+          method: 'GET',
+          headers: buildAuthHeaders(),
+          credentials: 'include',
+        },
+      );
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(
+          text || `Failed to export _measure.tmdl (status ${response.status}).`,
+        );
+      }
+
+      const tmdlContent = await response.text();
+      const blob = new Blob([tmdlContent], {
+        type: 'text/plain;charset=utf-8',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '_measure.tmdl';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+
+      setSuccessMsg(
+        'Exported complete _measure.tmdl containing all AI-improved DAX expressions.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Failed to export _measure.tmdl.',
+      );
+    } finally {
+      setIsExportingTmdl(false);
     }
   };
 
@@ -680,6 +766,24 @@ export function MeasuresImprovedAiPage() {
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             type="button"
+            onClick={() => void handleExportMeasureTmdl()}
+            disabled={isExportingTmdl}
+            style={{
+              padding: '8px 14px',
+              borderRadius: '6px',
+              border: '1px solid #0f766e',
+              backgroundColor: '#f0fdfa',
+              color: '#0f766e',
+              cursor: 'pointer',
+              fontWeight: 600,
+            }}
+          >
+            {isExportingTmdl
+              ? 'Exporting _measure.tmdl...'
+              : 'Export _measure.tmdl'}
+          </button>
+          <button
+            type="button"
             onClick={() => void loadImprovedMeasures()}
             disabled={isLoading}
             style={{
@@ -854,9 +958,9 @@ export function MeasuresImprovedAiPage() {
             MCP Batch Measure Optimizer
           </h2>
           <p style={{ margin: '0 0 14px', fontSize: '13px', color: '#475569' }}>
-            Reads source measures from the organization, applies SQLBI &
-            Microsoft DAX best practices, and persists comparisons and
-            improvement percentages.
+            Iterates through every Measure record expression one by one,
+            applies AI & DAX best-practice improvements, and automatically
+            writes all improved DAX expressions into MeasuresImprovedAi.
           </p>
 
           <div
@@ -932,7 +1036,7 @@ export function MeasuresImprovedAiPage() {
                   marginBottom: '6px',
                 }}
               >
-                Select Specific Measures (leave empty for all):
+                Select Specific Measures (leave empty to process all):
               </div>
               <div
                 style={{
@@ -991,9 +1095,53 @@ export function MeasuresImprovedAiPage() {
             }}
           >
             {isOptimizing
-              ? 'Optimizing Measures...'
+              ? 'Optimizing Measures One by One...'
               : 'Run MCP Measure Optimization'}
           </button>
+
+          {lastBatchResult &&
+            Array.isArray(lastBatchResult.items) &&
+            lastBatchResult.items.length > 0 && (
+              <div
+                style={{
+                  marginTop: '14px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#ffffff',
+                  maxHeight: '180px',
+                  overflowY: 'auto',
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    marginBottom: '6px',
+                  }}
+                >
+                  Processed Measures ({lastBatchResult.processedCount}):
+                </div>
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: '18px',
+                    fontSize: '12px',
+                    color: '#334155',
+                  }}
+                >
+                  {lastBatchResult.items.map((item, idx) => (
+                    <li
+                      key={`${item.sourceMeasureId}-${idx}`}
+                      style={{ marginBottom: '4px' }}
+                    >
+                      <strong>#{idx + 1} {item.name}</strong> (+
+                      {item.improvementPercentage}%)
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
         </section>
 
         {/* Live DAX Analyzer Card */}
@@ -1149,7 +1297,13 @@ export function MeasuresImprovedAiPage() {
               </pre>
 
               {analysisResult.findings?.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                  }}
+                >
                   {analysisResult.findings.map((finding, idx) => (
                     <div
                       key={`${finding.ruleId}-${idx}`}
@@ -1504,7 +1658,7 @@ export function MeasuresImprovedAiPage() {
           </tbody>
         </table>
       </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       {/* Comparison Modal */}
       {inspectedRecord && (
         <div

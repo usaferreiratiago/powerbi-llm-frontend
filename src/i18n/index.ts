@@ -1238,6 +1238,73 @@ const resources = {
     "Model": "Model",
     "Columns": "Columns",
 
+
+    "You do not have permission to view AI-improved measures for this organization.":
+      "You do not have permission to view AI-improved measures for this organization.",
+    "AI-improved measures were not found.": "AI-improved measures were not found.",
+    "An unexpected error occurred while loading AI-improved measures.":
+      "An unexpected error occurred while loading AI-improved measures.",
+    "AI & MCP iterated through {{count}} measure expression(s) and updated MeasuresImprovedAi.":
+      "AI & MCP iterated through {{count}} measure expression(s) and updated MeasuresImprovedAi.",
+    "Failed to optimize measures with AI & MCP.":
+      "Failed to optimize measures with AI & MCP.",
+    "Exported {{file}} with all AI-improved DAX expressions.":
+      "Exported {{file}} with all AI-improved DAX expressions.",
+    "AI-Improved DAX Measures": "AI-Improved DAX Measures",
+    "Iterate through Measure expressions one by one with AI & MCP best practices, automatically persist improved DAX expressions in MeasuresImprovedAi, and export a complete {{file}} file.":
+      "Iterate through Measure expressions one by one with AI & MCP best practices, automatically persist improved DAX expressions in MeasuresImprovedAi, and export a complete {{file}} file.",
+    "Exporting...": "Exporting...",
+    "Export" : "Export",
+    "Analyze DAX": "Analyze DAX",
+    "Optimizing...": "Optimizing...",
+    "Optimize with AI": "Optimize with AI",
+    "All semantic models": "All semantic models",
+    "Enter semantic model UUID (optional)":"Enter semantic model UUID (optional)",
+    "Overwrite existing improved expressions": "Overwrite existing improved expressions",
+    "Source measures to process one by one (leave unselected to process all):":
+      "Source measures to process one by one (leave unselected to process all):",
+    "Clear selection ({{count}})": "Clear selection ({{count}})",
+    "Search measures, DAX expressions, definitions or synonyms...":
+      "Search measures, DAX expressions, definitions or synonyms...",
+    "Search improved measures": "Search improved measures",
+    "Improved measures per page": "Improved measures per page",
+    "Loading AI-improved measures...": "Loading AI-improved measures...",
+    "MeasuresImprovedAi endpoint returned 404":
+      "MeasuresImprovedAi endpoint returned 404",
+    "No AI-improved measures yet": "No AI-improved measures yet",
+    "The backend returned 404 for /measures-improved-ai (and nested organization routes). Verify that the MeasuresImprovedAi controller/module is registered on {{baseUrl}}, or create/optimize measures once the endpoint is active.":
+      "The backend returned 404 for /measures-improved-ai (and nested organization routes). Verify that the MeasuresImprovedAi controller/module is registered on {{baseUrl}}, or create/optimize measures once the endpoint is active.",
+    "Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.": "Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.",
+    "Retry": "Retry",
+    " created successfully.": " created successfully.",
+    " updated successfully.": " updated successfully.",
+    "DAX Comparison — {{name}} (+{{gain}}%)": "DAX Comparison — {{name}} (+{{gain}}%)",
+    "Close": "Close",
+    " deleted successfully.": " deleted successfully.",
+    "MCP tool returned an empty response.":
+      "MCP tool returned an empty response.",
+    "Failed to analyze DAX measure.": "Failed to analyze DAX measure.",
+    "Analyze DAX with MCP": "Analyze DAX with MCP",
+    "e.g. Gross Margin %": "e.g. Gross Margin %",
+    "Expression (DAX)": "Expression (DAX)",
+    "Recommended DAX": "Recommended DAX",
+    "Use improved DAX": "Use improved DAX",
+    "Analyzing...": "Analyzing...",
+    "Semantic model ID is required.": "Semantic model ID is required.",
+    "Edit improved measure": "Edit improved measure",
+    "New improved measure": "New improved measure",
+    "Select a semantic model": "Select a semantic model",
+    "Semantic model UUID": "Semantic model UUID",
+    "Source Measure ID (optional)": "Source Measure ID (optional)",
+    "Source measure UUID": "Source measure UUID",
+    "e.g. DIVIDE(SUM(Sales[NetAmount]), SUM(Sales[Qty]), 0)": "e.g. DIVIDE(SUM(Sales[NetAmount]), SUM(Sales[Qty]), 0)",
+    "Technical Description & AI Notes": "Technical Description & AI Notes",
+    "Optimization summary or notes on filters and grain":"Optimization summary or notes on filters and grain",
+    "Improvement Gain (%)": "Improvement Gain (%)",
+    "Improvement Comparison (Before / After)":
+      "Improvement Comparison (Before / After)",
+    "Delete {{name}}? This removes the AI-improved measure and cannot be undone.":"Delete {{name}}? This removes the AI-improved measure and cannot be undone.",
+
     },
   },
   es: {

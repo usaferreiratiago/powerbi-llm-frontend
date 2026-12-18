@@ -563,6 +563,9 @@ function AiSettingsPage() {
   const [genResult, setGenResult] = useState<GenerateAiResponse | null>(null)
 
   const requestId = useRef(0)
+  const hasInitializedSelection = useRef(false)
+  const selectedProviderRef = useRef<AiProvider>(selectedProvider)
+  selectedProviderRef.current = selectedProvider
 
   const canManage =
     !roleResolved || role === null || ROLE_RANK[role] >= ROLE_RANK.ADMIN
@@ -575,6 +578,7 @@ function AiSettingsPage() {
         list.find((item) => item.provider === provider) ??
         buildDefaultConfig(orgId, provider)
       const knownIds = new Set(found.availableModels.map((m) => m.id))
+      selectedProviderRef.current = provider
       setSelectedProvider(provider)
       setCustomModelMode(!knownIds.has(found.model))
       setForm(configToForm(found))
@@ -656,8 +660,11 @@ function AiSettingsPage() {
       setConfigs(merged)
 
       const active = merged.find((c) => c.isActive)
-      const initialProvider = active?.provider ?? selectedProvider
-      syncFormForProvider(initialProvider, merged)
+      const targetProvider = !hasInitializedSelection.current
+        ? (active?.provider ?? selectedProviderRef.current)
+        : selectedProviderRef.current
+      hasInitializedSelection.current = true
+      syncFormForProvider(targetProvider, merged)
 
       if (membersOutcome.status === 'fulfilled' && membersOutcome.value) {
         const rawMembers = Array.isArray(membersOutcome.value)
@@ -730,14 +737,15 @@ function AiSettingsPage() {
         setLoading(false)
       }
     }
-  }, [orgId, selectedProvider, syncFormForProvider, t])
+  }, [orgId, syncFormForProvider, t])
 
   useEffect(() => {
+    hasInitializedSelection.current = false
     void loadAiState()
     return () => {
       requestId.current += 1
     }
-  }, [loadAiState])
+  }, [orgId, loadAiState])
 
   useEffect(() => {
     if (!toastMessage) {
@@ -964,6 +972,7 @@ function AiSettingsPage() {
     setGenResult(null)
 
     try {
+      const trimmedBaseUrl = form.baseUrl.trim()
       const response = await request<GenerateAiResponse>(
         `/organizations/${encodeURIComponent(orgId)}/ai/generate`,
         {
@@ -971,6 +980,7 @@ function AiSettingsPage() {
           body: JSON.stringify({
             provider: selectedProvider,
             model: form.model.trim() || undefined,
+            ...(trimmedBaseUrl ? { baseUrl: trimmedBaseUrl } : {}),
             prompt: trimmedPrompt,
           }),
         },
@@ -1121,7 +1131,7 @@ function AiSettingsPage() {
               )}
             </div>
           )}
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           {/* Provider Configuration Form */}
           <form
             onSubmit={handleSaveConfig}
@@ -1159,6 +1169,28 @@ function AiSettingsPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {/* Provider Selector */}
+              <label className="block text-sm">
+                <span className="mb-1 block font-medium">{t('Provider')}</span>
+                <select
+                  value={selectedProvider}
+                  disabled={saving || generating}
+                  onChange={(event) =>
+                    syncFormForProvider(
+                      event.target.value as AiProvider,
+                      configs,
+                    )
+                  }
+                  className={fieldClass}
+                >
+                  {PROVIDER_ORDER.map((provider) => (
+                    <option key={provider} value={provider}>
+                      {FALLBACK_CATALOG[provider].name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               {/* Model Selection */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
@@ -1224,7 +1256,7 @@ function AiSettingsPage() {
               </div>
 
               {/* API Key */}
-              <label className="block text-sm">
+              <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 flex items-center justify-between font-medium">
                   <span>{t('API Key')}</span>
                   {activeConfig?.hasSavedApiKey && (
@@ -1407,7 +1439,7 @@ function AiSettingsPage() {
                 className={fieldClass}
               />
             </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
             {genError && (
               <p role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {genError}

@@ -1,4 +1,4 @@
-// Typed client for the AI Governance Platform (NestJS) API. Browser-only: token and base URL live in localStorage.
+// Typed client for the PowerBI-LLM-FrontEnd Platform (NestJS) API. Browser-only: token and base URL live in localStorage.
 export type Role = "OWNER" | "ADMIN" | "EDITOR" | "VIEWER";
 export type SourceType = "POWER_BI" | "BIGQUERY" | "OTHER";
 export type ModelStatus = "Draft" | "Enriched" | "Approved" | "Archived";

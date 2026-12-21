@@ -180,7 +180,7 @@ function FabricSettingsPanelContent({ orgId }: FabricSettingsPanelProps) {
               source: t(configQuery.data?.source ?? 'environment'),
             })}
           </span>
-          <LanguageCookieSwitcher showLabel align="right" />
+          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           <Button
             type="button"
             variant="outline"

@@ -701,10 +701,10 @@ function OrgsPbirPage() {
   const activeLang = i18n.language || 'en';
 
   return (
-    <div data-lang={activeLang} className="min-h-screen bg-yellow-600 text-slate-600">
+    <div data-lang={activeLang} className="min-h-screen bg-white text-slate-600">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
         {/* Top Workspace Header & Navigation */}
-        <div className="bg-yellow-600 border border-yellow-500 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="bg-white border border-yellow-500 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="px-2.5 py-0.5 rounded-full bg-indigo-500/15 text-white-600 border border-indigo-500/30 font-medium">
@@ -713,7 +713,7 @@ function OrgsPbirPage() {
               <span className="text-slate-400">•</span>
               <span className="text-slate-400 font-mono" />
             </div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">
+            <h1 className="text-2xl font-bold tracking-tight text-yellow-600">
               {t('PBIR + TMDL Layout Converter')}
             </h1>
             <p className="text-sm text-white-600">
@@ -731,7 +731,7 @@ function OrgsPbirPage() {
               <Link
                 to="/orgs/$orgId/dashboard"
                 params={{ orgId }}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
+                className="px-4 py-2 rounded-lg bg-yellow-600 hover:bg-yellow-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
               >
                 {t('Dashboard')}
               </Link>
@@ -740,7 +740,7 @@ function OrgsPbirPage() {
               type="button"
               onClick={handleLoadLatestLayout}
               disabled={isLoadingCached || !orgId}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-yellow-600 hover:bg-yellow-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isLoadingCached ? t('Loading...') : t('Load Cached Layout')}
             </button>
@@ -748,7 +748,7 @@ function OrgsPbirPage() {
               type="button"
               onClick={handleValidate}
               disabled={isValidating || !orgId}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-yellow-600 hover:bg-yellow-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isValidating ? t('Validating...') : t('Validate Source')}
             </button>
@@ -756,7 +756,7 @@ function OrgsPbirPage() {
               type="button"
               onClick={handleConvert}
               disabled={isConverting || !orgId}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
+              className="px-4 py-2 rounded-lg bg-yellow-600 hover:bg-yellow-500 text-white text-xs font-semibold shadow-sm disabled:opacity-50 transition-colors"
             >
               {isConverting ? t('Converting...') : t('Convert to report-layout.json')}
             </button>
@@ -839,18 +839,18 @@ function OrgsPbirPage() {
         {/* Main Workspace Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left Column: Source & Conversion Options */}
-          <section className="lg:col-span-5 bg-yellow-600 border border-yellow-500 rounded-xl p-5 space-y-4 h-fit">
+          <section className="lg:col-span-5 bg-white border border-yellow-500 rounded-xl p-5 space-y-4 h-fit">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-white-600">
                 {t('Source Configuration')}
               </h2>
-              <div className="inline-flex rounded-lg bg-slate-950 p-1 border border-slate-800">
+              <div className="inline-flex rounded-lg bg-white p-1 border border-yellow-500">
                 <button
                   type="button"
                   onClick={() => setMode('inline')}
                   className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                     mode === 'inline'
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-yellow-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -861,7 +861,7 @@ function OrgsPbirPage() {
                   onClick={() => setMode('filesystem')}
                   className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
                     mode === 'filesystem'
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-yellow-600 text-white'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
@@ -873,7 +873,7 @@ function OrgsPbirPage() {
             {mode === 'filesystem' ? (
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-black-900 mb-1">
                     {t('PBIR Report Path (.Report or PBIP directory) *')}
                   </label>
                   <input
@@ -881,11 +881,11 @@ function OrgsPbirPage() {
                     value={reportPath}
                     onChange={(e) => setReportPath(e.target.value)}
                     placeholder={t('projects/Sales.Report')}
-                    className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg bg-white border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-black-900 mb-1">
                     {t('Semantic Model / TMDL Path (optional)')}
                   </label>
                   <input
@@ -893,7 +893,7 @@ function OrgsPbirPage() {
                     value={semanticModelPath}
                     onChange={(e) => setSemanticModelPath(e.target.value)}
                     placeholder={t('/projects/Sales.SemanticModel/definition')}
-                    className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
+                    className="w-full rounded-lg bg-white-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-slate-600 focus:outline-none focus:border-indigo-500"
                   />
                 </div>
               </div>
@@ -918,26 +918,26 @@ function OrgsPbirPage() {
                   value={inlineJsonText}
                   onChange={(e) => setInlineJsonText(e.target.value)}
                   spellCheck={false}
-                  className="w-full rounded-lg bg-slate-950 border border-slate-700 p-3 font-mono text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg bg-white border border-yellow-500 p-3 font-mono text-xs text-black-900 focus:outline-none focus:border-yellow-600"
                 />
               </div>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div>
-                <label className="block text-xs font-medium text-white-600 mb-1">
+                <label className="block text-xs font-medium text-black-900 mb-1">
                   {t('Report ID Override')}
                 </label>
                 <input
                   type="text"
                   value={reportId}
                   onChange={(e) => setReportId(e.target.value)}
-                  placeholder={t('sales-exec-report')}
-                  className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
+                  placeholder={t('Sales-exec-report')}
+                  className="w-full rounded-lg bg-white border border-yellow-500 px-3 py-2 text-sm text-black placeholder:text-black-900 focus:outline-none focus:border-yellow-500"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-white-600 mb-1">
+                <label className="block text-xs font-medium text-black-900 mb-1">
                   {t('Report Name Override')}
                 </label>
                 <input
@@ -945,18 +945,18 @@ function OrgsPbirPage() {
                   value={reportName}
                   onChange={(e) => setReportName(e.target.value)}
                   placeholder={t('Executive Sales Layout')}
-                  className="w-full rounded-lg bg-yellow-600 border border-yellow-500 px-3 py-2 text-sm text-white placeholder:text-white-600 focus:outline-none focus:border-indigo-500"
+                  className="w-full rounded-lg bg-ywhite border border-yellow-500 px-3 py-2 text-sm text-black placeholder:text-black-900 focus:outline-none focus:border-yellow-500"
                 />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-slate-300">
+            <div className="flex flex-wrap items-center gap-5 pt-1 text-xs text-black-900">
               <label className="inline-flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={includeSemanticDetails}
                   onChange={(e) => setIncludeSemanticDetails(e.target.checked)}
-                  className="rounded border-slate-600 bg-slate-950 text-white-600 focus:ring-indigo-500"
+                  className="rounded border-slate-600 bg-slate-950 text-black-600 focus:ring-indigo-500"
                 />
                 {t('Include Semantic Model')}
               </label>
@@ -973,7 +973,7 @@ function OrgsPbirPage() {
           </section>
 
           {/* Right Column: Converted Layout Inspector */}
-          <section className="lg:col-span-7 bg-yellow-600 border border-yellow-500 rounded-xl p-5 space-y-4">
+          <section className="lg:col-span-7 bg-white border border-yellow-500 rounded-xl p-5 space-y-4">
             {!layout ? (
               <div className="min-h-96 flex flex-col items-center justify-center text-center p-8 border border-dashed border-yellow-500 rounded-xl">
                 <div className="text-base font-semibold text-white-600">

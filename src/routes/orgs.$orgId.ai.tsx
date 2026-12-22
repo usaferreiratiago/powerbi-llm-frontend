@@ -10,10 +10,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/ai')({
@@ -24,12 +21,23 @@ export const Route = createFileRoute('/orgs/$orgId/ai')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim()
+
+  const raw = envBase || (import.meta.env.PROD ? PRODUCTION_API_BASE_URL : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const LIMITS = {
   model: 160,
@@ -406,7 +414,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
   let response: Response
 
   try {
@@ -985,7 +993,7 @@ function AiSettingsPage() {
           }),
         },
       )
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       setGenResult({
         ...response,
         organizationId: response.organizationId || orgId,
@@ -1037,7 +1045,6 @@ function AiSettingsPage() {
               </span>
             </div>
           )}
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
         </div>
       </header>
 
@@ -1065,7 +1072,6 @@ function AiSettingsPage() {
 
       {!loading && !loadError && (
         <div className="space-y-6">
-          {/* Provider Selector Cards */}
           <section
             aria-label={t('Select AI provider')}
             className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
@@ -1131,8 +1137,7 @@ function AiSettingsPage() {
               )}
             </div>
           )}
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
-          {/* Provider Configuration Form */}
+
           <form
             onSubmit={handleSaveConfig}
             className="space-y-5 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"
@@ -1169,7 +1174,6 @@ function AiSettingsPage() {
             </div>
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              {/* Provider Selector */}
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">{t('Provider')}</span>
                 <select
@@ -1191,7 +1195,6 @@ function AiSettingsPage() {
                 </select>
               </label>
 
-              {/* Model Selection */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label
@@ -1255,7 +1258,6 @@ function AiSettingsPage() {
                 )}
               </div>
 
-              {/* API Key */}
               <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 flex items-center justify-between font-medium">
                   <span>{t('API Key')}</span>
@@ -1286,7 +1288,6 @@ function AiSettingsPage() {
                 />
               </label>
 
-              {/* Custom Base URL */}
               <label className="block text-sm sm:col-span-2">
                 <span className="mb-1 block font-medium">
                   {t('Custom Endpoint / Base URL (Optional)')}
@@ -1404,7 +1405,6 @@ function AiSettingsPage() {
             )}
           </form>
 
-          {/* Quick Prompt Test */}
           <form
             onSubmit={handleGenerate}
             className="space-y-4 rounded-lg border border-neutral-200 p-6 dark:border-neutral-800"

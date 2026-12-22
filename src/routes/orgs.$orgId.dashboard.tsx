@@ -10,10 +10,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/dashboard')({
@@ -24,12 +21,27 @@ export const Route = createFileRoute('/orgs/$orgId/dashboard')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const LIMITS = {
   title: 120,
@@ -354,7 +366,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
   let response: Response
 
   try {
@@ -563,7 +575,8 @@ function DashboardPage() {
           body: JSON.stringify({
             format: 'json',
             title: resolvedTitle,
-            pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
+            pages:
+              selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
             ...(semanticModelId.trim()
               ? { semanticModelId: semanticModelId.trim() }
               : {}),
@@ -612,7 +625,7 @@ function DashboardPage() {
       }
 
       const response = await fetch(
-        `${API_URL}${API_PREFIX}/organizations/${encodeURIComponent(orgId)}/dashboard/export-pbip`,
+        `${API_BASE_URL}/organizations/${encodeURIComponent(orgId)}/dashboard/export-pbip`,
         {
           method: 'POST',
           headers,
@@ -620,7 +633,8 @@ function DashboardPage() {
           body: JSON.stringify({
             format: 'zip',
             title: resolvedTitle,
-            pages: selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
+            pages:
+              selectedPages.length > 0 ? selectedPages : [...DEFAULT_PAGES],
             ...(semanticModelId.trim()
               ? { semanticModelId: semanticModelId.trim() }
               : {}),
@@ -632,10 +646,7 @@ function DashboardPage() {
       )
 
       if (!response.ok) {
-        throw new ApiError(
-          response.status,
-          t('Failed to download PBIP zip.'),
-        )
+        throw new ApiError(response.status, t('Failed to download PBIP zip.'))
       }
 
       const blob = await response.blob()
@@ -650,7 +661,9 @@ function DashboardPage() {
       link.download = `${safeName}.zip`
       link.click()
       URL.revokeObjectURL(url)
-      setStatusToast(t('Downloaded {{fileName}}', { fileName: `${safeName}.zip` }))
+      setStatusToast(
+        t('Downloaded {{fileName}}', { fileName: `${safeName}.zip` }),
+      )
     } catch (error) {
       if (isApiError(error)) {
         setErrorMessage(error.message)
@@ -703,7 +716,6 @@ function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           <button
             type="button"
             onClick={() => void fetchSummary()}
@@ -783,7 +795,7 @@ function DashboardPage() {
               className={fieldClass}
             />
           </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+          {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           <label className="block text-xs">
             <span className="mb-1 block font-medium">
               {t('Manual Review Weight ({{weight}})', {

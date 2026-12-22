@@ -10,7 +10,7 @@ import { EmptyState, ErrorBox, PageHeader, StatusBadge } from "@/components/app/
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import i18n from "@/i18n";
-import { api, qk, type ModelStatus } from "@/lib/api";
+import { api, qk, session, type ModelStatus } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/")({
   component: OverviewRouteComponent,
@@ -21,10 +21,13 @@ const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
 function resolveProductionApiBaseUrl(): string {
   const envBase =
     (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
-    (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim();
 
+  const sessionUrl = session.getApiUrl()?.trim();
   const raw =
     envBase ||
+    sessionUrl ||
     (import.meta.env.PROD
       ? PRODUCTION_API_BASE_URL
       : "http://localhost:3000/api/v1");
@@ -32,6 +35,9 @@ function resolveProductionApiBaseUrl(): string {
 
   if (/\/api\/v\d+$/i.test(trimmed)) {
     return trimmed;
+  }
+  if (trimmed.endsWith("/api")) {
+    return `${trimmed}/v1`;
   }
   return `${trimmed}/api/v1`;
 }
@@ -44,6 +50,102 @@ const PIPELINE_STATUSES: ModelStatus[] = [
   "Approved",
   "Archived",
 ];
+
+function normalizeModelStatus(raw: unknown): ModelStatus {
+  const normalized = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+
+  switch (normalized) {
+    case "approved":
+    case "published":
+    case "verified":
+      return "Approved";
+    case "enriched":
+    case "reviewed":
+    case "in_review":
+    case "in-review":
+      return "Enriched";
+    case "archived":
+    case "deprecated":
+    case "inactive":
+      return "Archived";
+    case "draft":
+    default:
+      return "Draft";
+  }
+}
+
+function extractModelsList(data: unknown): {
+  items: Array<{
+    id: string;
+    name: string;
+    version: string | number;
+    status: ModelStatus;
+    updatedAt: string;
+  }>;
+  total: number;
+  statusCounts?: Partial<Record<ModelStatus, number>>;
+} {
+  if (!data || typeof data !== "object") {
+    return { items: [], total: 0 };
+  }
+
+  const record = data as Record<string, unknown>;
+  const rawItems = Array.isArray(record.items)
+    ? record.items
+    : Array.isArray(record.models)
+      ? record.models
+      : Array.isArray(record.data)
+        ? record.data
+        : [];
+
+  const items = rawItems
+    .filter((entry): entry is Record<string, unknown> =>
+      Boolean(entry && typeof entry === "object"),
+    )
+    .map((entry) => ({
+      id: String(entry.id ?? ""),
+      name: String(entry.name ?? "Semantic Model"),
+      version:
+        typeof entry.version === "string" || typeof entry.version === "number"
+          ? entry.version
+          : "1.0",
+      status: normalizeModelStatus(
+        entry.status ?? entry.state ?? entry.approvalStatus ?? entry.stage,
+      ),
+      updatedAt: String(
+        entry.updatedAt ?? entry.updated_at ?? entry.createdAt ?? new Date().toISOString(),
+      ),
+    }));
+
+  const rawCounts =
+    (record.countsByStatus as Record<string, unknown> | undefined) ??
+    (record.statusCounts as Record<string, unknown> | undefined) ??
+    (record.summary as Record<string, unknown> | undefined);
+
+  let statusCounts: Partial<Record<ModelStatus, number>> | undefined;
+  if (rawCounts && typeof rawCounts === "object") {
+    statusCounts = {};
+    for (const [key, value] of Object.entries(rawCounts)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        const status = normalizeModelStatus(key);
+        statusCounts[status] = (statusCounts[status] ?? 0) + value;
+      }
+    }
+  }
+
+  const total =
+    typeof record.total === "number" && Number.isFinite(record.total)
+      ? record.total
+      : items.length;
+
+  return {
+    items,
+    total,
+    ...(statusCounts ? { statusCounts } : {}),
+  };
+}
 
 function OverviewRouteComponent() {
   const { t } = useTranslation();
@@ -70,8 +172,8 @@ function Overview() {
     retry: 1,
   });
   const models = useQuery({
-    queryKey: qk.models(orgId, 1),
-    queryFn: () => api.models(orgId, 1, 100),
+    queryKey: [...qk.models(orgId, 1), "overview-all"],
+    queryFn: () => api.models(orgId, 1, 500),
     staleTime: 30_000,
     retry: 1,
   });
@@ -88,17 +190,40 @@ function Overview() {
     retry: 1,
   });
 
-  const items = models.data?.items ?? [];
-  const byStatus = items.reduce<Record<string, number>>(
-    (acc, model) => ({ ...acc, [model.status]: (acc[model.status] ?? 0) + 1 }),
-    {},
+  const extracted = extractModelsList(models.data);
+  const items = extracted.items;
+
+  const byStatus = items.reduce<Record<ModelStatus, number>>(
+    (acc, model) => {
+      acc[model.status] = (acc[model.status] ?? 0) + 1;
+      return acc;
+    },
+    {
+      Draft: 0,
+      Enriched: 0,
+      Approved: 0,
+      Archived: 0,
+    },
   );
 
+  // If the backend provides explicit status counters and local items are empty or shorter, use them as fallback.
+  if (extracted.statusCounts) {
+    for (const status of PIPELINE_STATUSES) {
+      const apiCount = extracted.statusCounts[status];
+      if (typeof apiCount === "number" && items.length === 0) {
+        byStatus[status] = apiCount;
+      }
+    }
+  }
+
+  const totalModelsCount = models.data ? extracted.total : undefined;
+  const approvedModelsCount = models.data ? byStatus.Approved : undefined;
+
   const stats = [
-    { label: "Semantic models", value: models.data?.total, icon: Boxes },
+    { label: "Semantic models", value: totalModelsCount, icon: Boxes },
     {
       label: "Approved models",
-      value: models.data ? (byStatus["Approved"] ?? 0) : undefined,
+      value: approvedModelsCount,
       icon: CheckCircle2,
     },
     { label: "Glossary terms", value: glossary.data?.length, icon: BookOpen },
@@ -196,7 +321,8 @@ function Overview() {
           <CardContent className="space-y-4">
             {PIPELINE_STATUSES.map((s) => {
               const n = byStatus[s] ?? 0;
-              const pct = items.length ? (n / items.length) * 100 : 0;
+              const denominator = Math.max(items.length, totalModelsCount ?? 0, 0);
+              const pct = denominator ? (n / denominator) * 100 : 0;
               return (
                 <div key={s}>
                   <div className="mb-1 flex justify-between text-sm">

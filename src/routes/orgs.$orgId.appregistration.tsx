@@ -3,10 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/appregistration')({
@@ -17,12 +14,27 @@ export const Route = createFileRoute('/orgs/$orgId/appregistration')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 const TOKEN_STORAGE_KEY = 'pbi-llm.token'
 
 type CloudProvider = 'AZURE' | 'AWS' | 'GCP'
@@ -107,7 +119,10 @@ function getStoredToken(): string | null {
     return null
   }
   try {
-    return window.localStorage.getItem(TOKEN_STORAGE_KEY)
+    return (
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ||
+      window.sessionStorage.getItem(TOKEN_STORAGE_KEY)
+    )
   } catch {
     return null
   }
@@ -150,21 +165,17 @@ async function apiRequest<T>(
   }
 
   const token = getStoredToken()
-  if (!token) {
-    throw new ApiError(
-      401,
-      tNonHook('You must be signed in to manage cloud app registrations.'),
-    )
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
   }
-  headers.set('Authorization', `Bearer ${token}`)
 
   let response: Response
   try {
-    response = await fetch(`${API_URL}${API_PREFIX}${path}`, {
+    response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      credentials: 'include',
+      credentials: token ? 'omit' : 'include',
       cache: 'no-store',
     })
   } catch {
@@ -174,6 +185,16 @@ async function apiRequest<T>(
         'Unable to reach the backend API. Verify that the server is running and CORS allows this origin.',
       ),
     )
+  }
+
+  if (response.status === 204) {
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        response.statusText || tNonHook('Request failed.'),
+      )
+    }
+    return undefined as T
   }
 
   const contentType = response.headers.get('content-type') ?? ''
@@ -266,9 +287,6 @@ function OrgAppRegistrationPage() {
   const [hasSessionToken] = useState<boolean>(() => Boolean(getStoredToken()))
 
   const loadRegistrations = useCallback(async () => {
-    if (!getStoredToken()) {
-      return
-    }
     setLoadingList(true)
     try {
       const query =
@@ -382,13 +400,10 @@ function OrgAppRegistrationPage() {
       await loadRegistrations()
       setBanner({
         type: 'success',
-        message: t(
-          'Saved {{provider}} app registration "{{name}}".',
-          {
-            provider: saved.cloudProvider,
-            name: saved.displayName,
-          },
-        ),
+        message: t('Saved {{provider}} app registration "{{name}}".', {
+          provider: saved.cloudProvider,
+          name: saved.displayName,
+        }),
       })
     } catch (err) {
       setBanner({
@@ -483,8 +498,6 @@ function OrgAppRegistrationPage() {
             )}
           </p>
         </div>
-
-        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </header>
 
       {banner && (
@@ -523,7 +536,7 @@ function OrgAppRegistrationPage() {
           <div className="flex items-center gap-2">
             <span className="rounded-full border border-neutral-300 px-3 py-1 font-mono text-xs dark:border-neutral-700">
               {t('Session')}:{' '}
-              {hasSessionToken ? t('Authenticated') : t('Unauthenticated')}
+              {hasSessionToken ? t('Token Session') : t('Cookie / Server Session')}
             </span>
             {selectedExisting && (
               <button
@@ -625,7 +638,8 @@ function OrgAppRegistrationPage() {
                   className={`${fieldClass} font-mono`}
                 />
               </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
+              {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
               <label className="block text-sm">
                 <span className="mb-1 block font-medium">
                   {t('Redirect URI (optional)')}
@@ -634,7 +648,7 @@ function OrgAppRegistrationPage() {
                   type="url"
                   value={azureRedirectUri}
                   onChange={(e) => setAzureRedirectUri(e.target.value)}
-                  placeholder="http://localhost:3000/api/v1/auth/microsoft/callback"
+                  placeholder={`${API_BASE_URL}/auth/microsoft/callback`}
                   className={`${fieldClass} font-mono`}
                 />
               </label>
@@ -751,7 +765,7 @@ function OrgAppRegistrationPage() {
                   type="url"
                   value={gcpRedirectUri}
                   onChange={(e) => setGcpRedirectUri(e.target.value)}
-                  placeholder="http://localhost:3000/api/v1/auth/google/callback"
+                  placeholder={`${API_BASE_URL}/auth/google/callback`}
                   className={`${fieldClass} font-mono`}
                 />
               </label>
@@ -803,7 +817,7 @@ function OrgAppRegistrationPage() {
 
             <button
               type="submit"
-              disabled={saving || !hasSessionToken}
+              disabled={saving}
               className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {saving ? t('Saving...') : t('Save App Registration')}

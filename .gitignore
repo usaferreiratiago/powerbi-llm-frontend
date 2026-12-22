@@ -61,3 +61,4 @@ dist-ssr
 *.env.example
 *.env.production
 *.env.local.production
+.vercel

@@ -60,3 +60,4 @@ dist-ssr
 *.env.local
 *.env.example
 *.env.production
+*.env.local.production

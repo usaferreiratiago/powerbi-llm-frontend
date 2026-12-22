@@ -18,7 +18,7 @@ import { LANGUAGE_COOKIE_NAME, setStoredLanguage } from "@/i18n/languages";
 /* Types & Constants                                                          */
 /* -------------------------------------------------------------------------- */
 
-export type SupportedLocale = "en" | "pt" | "es" | "fr" | "de" | "it";
+export type SupportedLocale = "en" | "pt" | "es" | "fr" | "de" | "it" | "pl";
 
 export interface LocaleOption {
   code: SupportedLocale;
@@ -26,7 +26,7 @@ export interface LocaleOption {
   shortLabel: string;
   label: string;
   nativeLabel: string;
-  countryCode: "US" | "BR" | "ES" | "FR" | "DE" | "IT";
+  countryCode: "US" | "BR" | "ES" | "FR" | "DE" | "IT" | "PL";
 }
 
 export const SUPPORTED_LOCALES: readonly LocaleOption[] = [
@@ -77,6 +77,14 @@ export const SUPPORTED_LOCALES: readonly LocaleOption[] = [
     label: "Italian",
     nativeLabel: "Italiano",
     countryCode: "IT",
+  },
+  {
+    code: "pl",
+    i18nCode: "pl",
+    shortLabel: "PL",
+    label: "Poland",
+    nativeLabel: "Polska",
+    countryCode: "PL",
   },
 ] as const;
 
@@ -410,6 +418,17 @@ function CountryFlag({
           <rect width="8" height="16" x="8" fill="#ffffff" />
           <rect width="8" height="16" x="16" fill="#ce2b37" />
         </svg>
+      );
+      case "PL":
+      return (
+        <span
+          className={`${className} inline-flex flex-col overflow-hidden rounded-sm border border-gray-200`}
+          role="img"
+          aria-label="Poland flag"
+        >
+          <span className="h-1/2 w-full bg-white" />
+          <span className="h-1/2 w-full bg-red-600" />
+        </span>
       );
   }
 }

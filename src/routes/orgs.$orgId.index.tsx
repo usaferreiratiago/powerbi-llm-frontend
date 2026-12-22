@@ -17,6 +17,7 @@ export const Route = createFileRoute("/orgs/$orgId/")({
 });
 
 const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+const MAX_PAGE_LIMIT = 100;
 
 function resolveProductionApiBaseUrl(): string {
   const envBase =
@@ -51,6 +52,14 @@ const PIPELINE_STATUSES: ModelStatus[] = [
   "Archived",
 ];
 
+type NormalizedModelItem = {
+  id: string;
+  name: string;
+  version: string | number;
+  status: ModelStatus;
+  updatedAt: string;
+};
+
 function normalizeModelStatus(raw: unknown): ModelStatus {
   const normalized = String(raw ?? "")
     .trim()
@@ -76,19 +85,14 @@ function normalizeModelStatus(raw: unknown): ModelStatus {
   }
 }
 
-function extractModelsList(data: unknown): {
-  items: Array<{
-    id: string;
-    name: string;
-    version: string | number;
-    status: ModelStatus;
-    updatedAt: string;
-  }>;
+function extractModelsPage(data: unknown): {
+  items: NormalizedModelItem[];
   total: number;
+  totalPages: number;
   statusCounts?: Partial<Record<ModelStatus, number>>;
 } {
   if (!data || typeof data !== "object") {
-    return { items: [], total: 0 };
+    return { items: [], total: 0, totalPages: 1 };
   }
 
   const record = data as Record<string, unknown>;
@@ -100,7 +104,7 @@ function extractModelsList(data: unknown): {
         ? record.data
         : [];
 
-  const items = rawItems
+  const items: NormalizedModelItem[] = rawItems
     .filter((entry): entry is Record<string, unknown> =>
       Boolean(entry && typeof entry === "object"),
     )
@@ -115,7 +119,10 @@ function extractModelsList(data: unknown): {
         entry.status ?? entry.state ?? entry.approvalStatus ?? entry.stage,
       ),
       updatedAt: String(
-        entry.updatedAt ?? entry.updated_at ?? entry.createdAt ?? new Date().toISOString(),
+        entry.updatedAt ??
+          entry.updated_at ??
+          entry.createdAt ??
+          new Date().toISOString(),
       ),
     }));
 
@@ -140,10 +147,54 @@ function extractModelsList(data: unknown): {
       ? record.total
       : items.length;
 
+  const limit =
+    typeof record.limit === "number" && record.limit > 0
+      ? record.limit
+      : MAX_PAGE_LIMIT;
+
+  const totalPages =
+    typeof record.totalPages === "number" && record.totalPages >= 1
+      ? record.totalPages
+      : Math.max(1, Math.ceil(total / limit));
+
   return {
     items,
     total,
+    totalPages,
     ...(statusCounts ? { statusCounts } : {}),
+  };
+}
+
+async function fetchAllOrganizationModels(orgId: string) {
+  const firstPageRaw = await api.models(orgId, 1, MAX_PAGE_LIMIT);
+  const firstPage = extractModelsPage(firstPageRaw);
+
+  const allItems: NormalizedModelItem[] = [...firstPage.items];
+  const seenIds = new Set(
+    firstPage.items.map((item) => item.id).filter(Boolean),
+  );
+
+  const pagesToFetch = Math.min(firstPage.totalPages, 20);
+  for (let page = 2; page <= pagesToFetch; page += 1) {
+    const pageRaw = await api.models(orgId, page, MAX_PAGE_LIMIT);
+    const parsedPage = extractModelsPage(pageRaw);
+
+    if (parsedPage.items.length === 0) {
+      break;
+    }
+
+    for (const item of parsedPage.items) {
+      if (!item.id || !seenIds.has(item.id)) {
+        if (item.id) seenIds.add(item.id);
+        allItems.push(item);
+      }
+    }
+  }
+
+  return {
+    items: allItems,
+    total: Math.max(firstPage.total, allItems.length),
+    ...(firstPage.statusCounts ? { statusCounts: firstPage.statusCounts } : {}),
   };
 }
 
@@ -172,8 +223,8 @@ function Overview() {
     retry: 1,
   });
   const models = useQuery({
-    queryKey: [...qk.models(orgId, 1), "overview-all"],
-    queryFn: () => api.models(orgId, 1, 500),
+    queryKey: [...qk.models(orgId, 1), "overview-all-pages"],
+    queryFn: () => fetchAllOrganizationModels(orgId),
     staleTime: 30_000,
     retry: 1,
   });
@@ -190,8 +241,7 @@ function Overview() {
     retry: 1,
   });
 
-  const extracted = extractModelsList(models.data);
-  const items = extracted.items;
+  const items = models.data?.items ?? [];
 
   const byStatus = items.reduce<Record<ModelStatus, number>>(
     (acc, model) => {
@@ -206,17 +256,16 @@ function Overview() {
     },
   );
 
-  // If the backend provides explicit status counters and local items are empty or shorter, use them as fallback.
-  if (extracted.statusCounts) {
+  if (models.data?.statusCounts && items.length === 0) {
     for (const status of PIPELINE_STATUSES) {
-      const apiCount = extracted.statusCounts[status];
-      if (typeof apiCount === "number" && items.length === 0) {
+      const apiCount = models.data.statusCounts[status];
+      if (typeof apiCount === "number") {
         byStatus[status] = apiCount;
       }
     }
   }
 
-  const totalModelsCount = models.data ? extracted.total : undefined;
+  const totalModelsCount = models.data ? models.data.total : undefined;
   const approvedModelsCount = models.data ? byStatus.Approved : undefined;
 
   const stats = [
@@ -260,7 +309,9 @@ function Overview() {
                   {s.value}
                 </div>
               )}
-              <div className="mt-1 text-sm text-muted-foreground">{t(s.label)}</div>
+              <div className="mt-1 text-sm text-muted-foreground">
+                {t(s.label)}
+              </div>
             </CardContent>
           </Card>
         ))}
@@ -298,7 +349,9 @@ function Overview() {
                       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 hover:bg-muted/50"
                     >
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{m.name}</span>
+                        <span className="block truncate font-medium">
+                          {m.name}
+                        </span>
                         <span className="text-xs text-muted-foreground">
                           v{m.version} · {t("updated")}{" "}
                           {formatDistanceToNow(new Date(m.updatedAt), {
@@ -321,7 +374,11 @@ function Overview() {
           <CardContent className="space-y-4">
             {PIPELINE_STATUSES.map((s) => {
               const n = byStatus[s] ?? 0;
-              const denominator = Math.max(items.length, totalModelsCount ?? 0, 0);
+              const denominator = Math.max(
+                items.length,
+                totalModelsCount ?? 0,
+                0,
+              );
               const pct = denominator ? (n / denominator) * 100 : 0;
               return (
                 <div key={s}>

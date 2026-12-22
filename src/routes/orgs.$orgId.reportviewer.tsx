@@ -9,16 +9,46 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast as sonnerToast } from "sonner";
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from "@/components/app/LanguageCookieManager";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import i18n from "@/i18n";
 import { session, type Role } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/reportviewer")({
   component: ReportViewerRouteComponent,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim();
+
+  const sessionUrl = session.getApiUrl()?.trim();
+  const raw =
+    envBase ||
+    sessionUrl ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : "http://localhost:3000/api/v1");
+
+  const trimmed = raw.replace(/\/+$/, "");
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.endsWith("/api")) {
+    return `${trimmed}/v1`;
+  }
+  return `${trimmed}/api/v1`;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -356,23 +386,21 @@ const SAMPLE_LAYOUT_JSON = JSON.stringify(
   2,
 );
 
-function getBaseUrl(): string {
-  return session.getApiUrl().replace(/\/+$/, "");
-}
-
 async function renderReportLayoutRequest(payload: {
   layout: Record<string, unknown>;
   pageName?: string;
   bookmarkName?: string;
 }): Promise<RenderedReportLayoutResponse> {
   const token = session.getToken();
-  const res = await fetch(`${getBaseUrl()}/api/v1/report-viewer/render`, {
+  const res = await fetch(`${API_BASE_URL}/report-viewer/render`, {
     method: "POST",
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    credentials: token ? "omit" : "include",
+    cache: "no-store",
     body: JSON.stringify(payload),
   });
 
@@ -400,7 +428,7 @@ async function renderReportLayoutRequest(payload: {
 /* Visual Preview Renderer                                                    */
 /* -------------------------------------------------------------------------- */
 
-function VisualMockPreview({ visual }: { visual: RenderedVisualItem }) {
+function VisualCanvasPreview({ visual }: { visual: RenderedVisualItem }) {
   const { t } = useTranslation();
   const type = visual.visualType;
   const primaryMeasure = visual.measures[0]?.field ?? t("Measure");
@@ -656,7 +684,7 @@ function ReportViewerPage() {
   const activeLang = i18n.language || "en";
 
   return (
-    <div data-lang={activeLang} className="space-y-8">
+    <div data-lang={activeLang} data-api-base={API_BASE_URL} className="space-y-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -671,8 +699,6 @@ function ReportViewerPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
-
           <label className="cursor-pointer rounded-md border border-neutral-300 px-3 py-2 text-xs font-medium hover:bg-neutral-100 dark:border-neutral-700 dark:hover:bg-neutral-800">
             {t("Upload Layout JSON")}
             <input
@@ -852,7 +878,7 @@ function ReportViewerPage() {
                           </span>
                         </div>
                         <div className="min-h-0 flex-1">
-                          <VisualMockPreview visual={visual} />
+                          <VisualCanvasPreview visual={visual} />
                         </div>
                       </div>
                     );
@@ -860,7 +886,7 @@ function ReportViewerPage() {
               </div>
             </div>
           </section>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+          {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           {/* Visual & Semantic Model Inspector */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <section className="space-y-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">

@@ -5,10 +5,7 @@ import { formatDistanceToNow } from "date-fns";
 import { ArrowRight, BookOpen, Boxes, CheckCircle2, Users } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from "@/components/app/LanguageCookieManager";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import { EmptyState, ErrorBox, PageHeader, StatusBadge } from "@/components/app/bits";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +15,35 @@ import { api, qk, type ModelStatus } from "@/lib/api";
 export const Route = createFileRoute("/orgs/$orgId/")({
   component: OverviewRouteComponent,
 });
+
+const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+
+function resolveProductionApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : "http://localhost:3000/api/v1");
+  const trimmed = raw.replace(/\/+$/, "");
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/api/v1`;
+}
+
+export const API_BASE_URL = resolveProductionApiBaseUrl();
+
+const PIPELINE_STATUSES: ModelStatus[] = [
+  "Draft",
+  "Enriched",
+  "Approved",
+  "Archived",
+];
 
 function OverviewRouteComponent() {
   const { t } = useTranslation();
@@ -36,50 +62,62 @@ function OverviewRouteComponent() {
 function Overview() {
   const { t } = useTranslation();
   const { orgId } = Route.useParams();
-  const org = useQuery({ queryKey: qk.org(orgId), queryFn: () => api.org(orgId) });
+
+  const org = useQuery({
+    queryKey: qk.org(orgId),
+    queryFn: () => api.org(orgId),
+    staleTime: 30_000,
+    retry: 1,
+  });
   const models = useQuery({
     queryKey: qk.models(orgId, 1),
     queryFn: () => api.models(orgId, 1, 100),
+    staleTime: 30_000,
+    retry: 1,
   });
   const glossary = useQuery({
     queryKey: qk.glossary(orgId),
     queryFn: () => api.glossary(orgId),
+    staleTime: 30_000,
+    retry: 1,
   });
   const members = useQuery({
     queryKey: qk.members(orgId),
     queryFn: () => api.members(orgId),
+    staleTime: 30_000,
+    retry: 1,
   });
 
   const items = models.data?.items ?? [];
   const byStatus = items.reduce<Record<string, number>>(
-    (a, m) => ({ ...a, [m.status]: (a[m.status] ?? 0) + 1 }),
+    (acc, model) => ({ ...acc, [model.status]: (acc[model.status] ?? 0) + 1 }),
     {},
   );
+
   const stats = [
-    { label: t("Semantic models"), value: models.data?.total, icon: Boxes },
+    { label: "Semantic models", value: models.data?.total, icon: Boxes },
     {
-      label: t("Approved models"),
-      value: models.data ? (byStatus[t("Approved")] ?? 0) : undefined,
+      label: "Approved models",
+      value: models.data ? (byStatus["Approved"] ?? 0) : undefined,
       icon: CheckCircle2,
     },
-    { label: t("Glossary terms"), value: glossary.data?.length, icon: BookOpen },
-    { label: t("Members"), value: members.data?.length, icon: Users },
+    { label: "Glossary terms", value: glossary.data?.length, icon: BookOpen },
+    { label: "Members", value: members.data?.length, icon: Users },
   ];
 
   const activeLang = i18n.language || "en";
+  const primaryError =
+    models.error ?? org.error ?? glossary.error ?? members.error;
 
   return (
-    <div data-lang={activeLang}>
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
-      </div>
+    <div data-lang={activeLang} data-api-base={API_BASE_URL}>
       <PageHeader
         title={org.data?.name ?? t("Overview")}
         description={t("Governance health at a glance.")}
       />
-      {models.error && (
+      {primaryError && (
         <div className="mb-6">
-          <ErrorBox error={models.error} />
+          <ErrorBox error={primaryError} />
         </div>
       )}
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -102,7 +140,7 @@ function Overview() {
           </Card>
         ))}
       </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+      {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       <div className="mt-8 grid gap-6 lg:grid-cols-[2fr_1fr]">
         <Card>
           <CardHeader className="flex-row items-center justify-between">
@@ -156,26 +194,24 @@ function Overview() {
             <CardTitle>{t("Pipeline")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            {([t("Draft"), t("Enriched"), t("Approved"), t("Archived")] as ModelStatus[]).map(
-              (s) => {
-                const n = byStatus[s] ?? 0;
-                const pct = items.length ? (n / items.length) * 100 : 0;
-                return (
-                  <div key={s}>
-                    <div className="mb-1 flex justify-between text-sm">
-                      <StatusBadge status={s} />
-                      <span className="font-mono">{n}</span>
-                    </div>
-                    <div className="h-1.5 rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+            {PIPELINE_STATUSES.map((s) => {
+              const n = byStatus[s] ?? 0;
+              const pct = items.length ? (n / items.length) * 100 : 0;
+              return (
+                <div key={s}>
+                  <div className="mb-1 flex justify-between text-sm">
+                    <StatusBadge status={s} />
+                    <span className="font-mono">{n}</span>
                   </div>
-                );
-              },
-            )}
+                  <div className="h-1.5 rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+              );
+            })}
           </CardContent>
         </Card>
       </div>

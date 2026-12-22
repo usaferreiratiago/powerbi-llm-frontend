@@ -23,13 +23,28 @@ export const Route = createFileRoute('/orgs/$orgId/measuresimprovedai')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  (import.meta.env.VITE_BACKEND_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const LIMITS = {
   name: 200,
@@ -443,7 +458,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   const hasAuth = headers.has('Authorization')
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
 
   let response: Response
 
@@ -1580,7 +1595,7 @@ function MeasuresImprovedAiPage() {
           </button>
         </div>
       )}
-
+      {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       {!loading && !loadError && records.length === 0 && (
         <div className="rounded-lg border border-dashed border-neutral-300 p-12 text-center dark:border-neutral-700">
           <p className="font-medium">
@@ -1593,7 +1608,7 @@ function MeasuresImprovedAiPage() {
             {endpointNotFound
               ? t(
                   'The backend returned 404 for /measures-improved-ai (and nested organization routes). Verify that the MeasuresImprovedAi controller/module is registered on {{baseUrl}}, or create/optimize measures once the endpoint is active.',
-                  { baseUrl: `${API_URL}${API_PREFIX}` },
+                  { baseUrl: API_BASE_URL },
                 )
               : t(
                   'Run AI optimization to iterate through Measure expressions one by one, analyze a single DAX formula, or create a measure manually.',

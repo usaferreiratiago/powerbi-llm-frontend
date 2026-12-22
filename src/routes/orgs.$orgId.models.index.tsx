@@ -5,10 +5,7 @@ import { useState, type FormEvent } from "react";
 import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from "@/components/app/LanguageCookieManager";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import { EmptyState, ErrorBox, PageHeader, StatusBadge } from "@/components/app/bits";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +39,37 @@ export const Route = createFileRoute("/orgs/$orgId/models/")({
   component: ModelsRouteComponent,
 });
 
+/* -------------------------------------------------------------------------- */
+/* Production API Base Resolution                                             */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim();
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : "http://localhost:3000/api/v1");
+  const trimmed = raw.replace(/\/+$/, "");
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/api/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+/* -------------------------------------------------------------------------- */
+/* Constants                                                                  */
+/* -------------------------------------------------------------------------- */
+
 const SOURCE_LABEL: Record<SourceType, string> = {
   POWER_BI: "Power BI",
   BIGQUERY: "BigQuery",
@@ -71,15 +99,14 @@ function Models() {
   const q = useQuery({
     queryKey: qk.models(orgId, page),
     queryFn: () => api.models(orgId, page, LIMIT),
+    staleTime: 30_000,
+    retry: 1,
   });
   const pages = q.data ? Math.max(1, Math.ceil(q.data.total / LIMIT)) : 1;
   const activeLang = i18n.language || "en";
 
   return (
-    <div data-lang={activeLang}>
-      <div className="mb-4 flex flex-wrap items-center justify-end gap-2">
-        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
-      </div>
+    <div data-lang={activeLang} data-api-base={API_BASE_URL}>
       <PageHeader
         title={t("Semantic models")}
         description={t("Power BI and warehouse models whose measures you govern.")}
@@ -158,7 +185,7 @@ function NewModel({ orgId }: { orgId: string }) {
   const create = useMutation({
     mutationFn: (b: Parameters<typeof api.createModel>[1]) => api.createModel(orgId, b),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
+      void qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
       toast.success(t("Model created"));
       setOpen(false);
     },
@@ -167,9 +194,11 @@ function NewModel({ orgId }: { orgId: string }) {
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
+    const name = String(f.get("name") ?? "").trim();
     const description = String(f.get("description") ?? "").trim();
+    if (!name) return;
     create.mutate({
-      name: String(f.get("name")),
+      name,
       sourceType: source,
       ...(description ? { description } : {}),
     });

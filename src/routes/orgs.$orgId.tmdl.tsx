@@ -11,10 +11,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/tmdl')({
@@ -25,12 +22,32 @@ export const Route = createFileRoute('/orgs/$orgId/tmdl')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (trimmed.endsWith('/api')) {
+    return `${trimmed}/v1`
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const LIMITS = {
   name: 200,
@@ -356,7 +373,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
   let response: Response
 
   try {
@@ -856,8 +873,14 @@ function TmdlPage() {
       ? (selectedDoc?.enrichedContent ?? null)
       : (selectedDoc?.rawContent ?? null)
 
+  const activeLang = i18n.language || 'en'
+
   return (
-    <main className="mx-auto max-w-6xl p-6">
+    <main
+      data-lang={activeLang}
+      data-api-base={API_BASE_URL}
+      className="mx-auto max-w-6xl p-6"
+    >
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">
@@ -875,7 +898,6 @@ function TmdlPage() {
             {t('Glossary Terms Loaded')}:{' '}
             <span className="font-semibold">{glossaryTerms.length}</span>
           </div>
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
         </div>
       </header>
 
@@ -977,7 +999,7 @@ function TmdlPage() {
                 />
               </label>
             </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+            {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
             {createError && (
               <p role="alert" className="text-sm text-red-600 dark:text-red-400">
                 {createError}

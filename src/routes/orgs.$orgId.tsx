@@ -8,46 +8,32 @@ import {
   useNavigate,
 } from '@tanstack/react-router'
 import {
-  BookOpen,
-  Boxes,
-  BoxesLinked,
-  BuildingComplex,
-  ChevronsUpDown,
-  CpuAi,
-  FileChartColumn,
-  FileChartColumnIncreasing,
-  FileQuestionMark,
-  History,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  MessageSquare,
-  SigmaIcon,
-  SquareKanbanPlus,
-  UserCog,
-  Users,
-  Sparkles,
-  KeyRound,
-  MessageSquareIcon,
-  Building,
-  Building2,
   ArrowRightLeft,
-  LayoutGrid,
-  Cloud,
+  BookOpenCheckIcon,
   BookOpenText,
-  Star,
-  WandSparkles,
-  WandSparklesIcon,
-  UsersRound,
-  LockKeyholeIcon,
-  House,
-  Database,
+  Building2,
   ChartNoAxesColumn,
+  ChevronsUpDown,
+  CircleUserRoundIcon,
+  Cloud,
+  Database,
   Eye,
   FilePenLine,
-  BookOpenCheckIcon,
-  CircleUserRoundIcon,
   GlobeLockIcon,
+  History,
+  House,
+  KeyRound,
+  LayoutGrid,
+  LockKeyholeIcon,
+  LogOut,
+  Menu,
+  MessageSquareIcon,
+  SigmaIcon,
+  Sparkles,
+  Star,
+  UserCog,
+  UsersRound,
+  WandSparklesIcon,
 } from 'lucide-react'
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -113,6 +99,43 @@ export const Route = createFileRoute('/orgs/$orgId')({
   }),
   component: OrgLayoutRouteComponent,
 })
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const sessionUrl = session.getApiUrl()?.trim()
+  const raw =
+    envBase ||
+    sessionUrl ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (trimmed.endsWith('/api')) {
+    return `${trimmed}/v1`
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
+
+/* -------------------------------------------------------------------------- */
+/* Types & Helpers                                                            */
+/* -------------------------------------------------------------------------- */
 
 type NavItem = {
   to: string
@@ -195,7 +218,11 @@ function Nav({
       icon: Star,
     },
     { to: '/orgs/$orgId/measures', label: 'Measures', icon: SigmaIcon },
-    { to: '/orgs/$orgId/measuresimprovedai', label: 'Measures Improved', icon: WandSparklesIcon },
+    {
+      to: '/orgs/$orgId/measuresimprovedai',
+      label: 'Measures Improved',
+      icon: WandSparklesIcon,
+    },
     { to: '/orgs/$orgId/members', label: 'Members', icon: UsersRound },
     { to: '/orgs/$orgId/okta', label: 'Okta', icon: LockKeyholeIcon },
     {
@@ -204,7 +231,7 @@ function Nav({
       icon: House,
       exact: true,
     },
-    { to: '/orgs/$orgId/report', label: 'Report', icon: ChartNoAxesColumn},
+    { to: '/orgs/$orgId/report', label: 'Report', icon: ChartNoAxesColumn },
     {
       to: '/orgs/$orgId/reportviewer',
       label: 'Report Viewer',
@@ -212,7 +239,11 @@ function Nav({
     },
     { to: '/orgs/$orgId/models', label: 'Semantic models', icon: Database },
     { to: '/orgs/$orgId/tmdl', label: 'TMDL', icon: FilePenLine },
-    { to: '/orgs/$orgId/tmdlcompare', label: 'TMDL Compare', icon: BookOpenCheckIcon },
+    {
+      to: '/orgs/$orgId/tmdlcompare',
+      label: 'TMDL Compare',
+      icon: BookOpenCheckIcon,
+    },
     { to: '/orgs/$orgId/user', label: 'User', icon: CircleUserRoundIcon },
     { to: '/orgs/$orgId/vpn', label: 'VPN', icon: GlobeLockIcon },
     ...(can(role, 'ADMIN')
@@ -397,16 +428,20 @@ function OrgLayout() {
   const { t } = useTranslation()
   const { orgId } = Route.useParams()
   const [open, setOpen] = useState(false)
+  const activeLang = i18n.language || 'en'
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]">
+    <div
+      data-lang={activeLang}
+      data-api-base={API_BASE_URL}
+      className="min-h-screen lg:grid lg:grid-cols-[260px_1fr]"
+    >
       <aside className="sticky top-0 hidden h-screen lg:block">
         <SidebarBody orgId={orgId} />
       </aside>
       <header className="flex items-center justify-between border-b bg-sidebar px-4 py-3 lg:hidden">
         <Logo className="text-sidebar-accent-foreground" />
         <div className="flex items-center gap-2">
-          {/* <LanguageCookieSwitcher align="right" /> */}
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
               <Button

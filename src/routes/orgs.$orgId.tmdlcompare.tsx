@@ -10,16 +10,46 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 import { api, session, type GlossaryTerm, type Role } from '@/lib/api'
 
 export const Route = createFileRoute('/orgs/$orgId/tmdlcompare')({
   component: TmdlCompareRouteComponent,
 })
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const sessionUrl = session.getApiUrl()?.trim()
+  const raw =
+    envBase ||
+    sessionUrl ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (trimmed.endsWith('/api')) {
+    return `${trimmed}/v1`
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -188,10 +218,6 @@ function formatGlossaryTerms(terms: GlossaryTerm[]): string {
     .join('\n')
 }
 
-function getBaseUrl(): string {
-  return session.getApiUrl().replace(/\/+$/, '')
-}
-
 async function callCompareEndpoint(payload: {
   organizationId: string
   semanticModelId?: string
@@ -201,13 +227,15 @@ async function callCompareEndpoint(payload: {
   includeUnchanged: boolean
 }): Promise<TmdlCompareResponse> {
   const token = session.getToken()
-  const res = await fetch(`${getBaseUrl()}/api/v1/tmdl-compare`, {
+  const res = await fetch(`${API_BASE_URL}/tmdl-compare`, {
     method: 'POST',
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    credentials: token ? 'omit' : 'include',
+    cache: 'no-store',
     body: JSON.stringify(payload),
   })
 
@@ -281,12 +309,14 @@ function TmdlComparePage() {
       const [glossaryItems, docsRes] = await Promise.all([
         api.glossary(orgId).catch(() => [] as GlossaryTerm[]),
         fetch(
-          `${getBaseUrl()}/api/v1/organizations/${encodeURIComponent(orgId)}/tmdl`,
+          `${API_BASE_URL}/organizations/${encodeURIComponent(orgId)}/tmdl`,
           {
             headers: {
               Accept: 'application/json',
               ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
+            credentials: token ? 'omit' : 'include',
+            cache: 'no-store',
           },
         )
           .then(async (r) =>
@@ -389,13 +419,15 @@ function TmdlComparePage() {
   const activeFile =
     result?.files[selectedFileIndex] ?? result?.files[0] ?? null
 
+  const activeLang = i18n.language || 'en'
+
   const inputClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
   const codeAreaClass =
     'h-64 w-full rounded-md border border-neutral-300 bg-neutral-50 p-3 font-mono text-xs leading-relaxed focus:border-blue-500 focus:outline-none dark:border-neutral-700 dark:bg-neutral-950'
 
   return (
-    <div className="space-y-8">
+    <div data-lang={activeLang} data-api-base={API_BASE_URL} className="space-y-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
@@ -409,7 +441,6 @@ function TmdlComparePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           <button
             type="button"
             onClick={() => void loadOrganizationContext()}
@@ -690,7 +721,7 @@ function TmdlComparePage() {
                     : t('Show Unified Diff')}
                 </button>
               </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+              {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold">
                   {t('Object-Level Improvements ({{count}})', {

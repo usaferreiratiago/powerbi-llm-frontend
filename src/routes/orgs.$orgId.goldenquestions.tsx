@@ -10,16 +10,40 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast as sonnerToast } from "sonner";
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from "@/components/app/LanguageCookieManager";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import i18n from "@/i18n";
 import { session, type Role } from "@/lib/api";
 
 export const Route = createFileRoute("/orgs/$orgId/goldenquestions")({
   component: GoldenQuestionsRouteComponent,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Configuration                                                              */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    session.getApiUrl()?.trim();
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : "http://localhost:3000/api/v1");
+  const trimmed = raw.replace(/\/+$/, "");
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/api/v1`;
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -92,10 +116,6 @@ const tNonHook = (
   options?: Record<string, string | number>,
 ): string => i18n.t(key, { defaultValue: key, ...options });
 
-function getBaseUrl(): string {
-  return session.getApiUrl().replace(/\/+$/, "");
-}
-
 function authHeaders(json = true): Record<string, string> {
   const token = session.getToken();
   return {
@@ -155,7 +175,7 @@ function GoldenQuestionsPage() {
   }, [t]);
 
   const { orgId } = Route.useParams() as { orgId: string; role?: Role };
-  const endpointBase = `${getBaseUrl()}/api/v1/organizations/${encodeURIComponent(orgId)}/golden-questions`;
+  const endpointBase = `${API_BASE_URL}/organizations/${encodeURIComponent(orgId)}/golden-questions`;
 
   const [questions, setQuestions] = useState<GoldenQuestionRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -190,6 +210,8 @@ function GoldenQuestionsPage() {
     try {
       const res = await fetch(endpointBase, {
         headers: authHeaders(false),
+        credentials: "include",
+        cache: "no-store",
       });
       if (!res.ok) {
         throw new Error(await parseApiError(res));
@@ -327,6 +349,8 @@ function GoldenQuestionsPage() {
       const res = await fetch(url, {
         method,
         headers: authHeaders(true),
+        credentials: "include",
+        cache: "no-store",
         body: JSON.stringify(payload),
       });
 
@@ -374,6 +398,8 @@ function GoldenQuestionsPage() {
       const res = await fetch(`${endpointBase}/${item.id}`, {
         method: "DELETE",
         headers: authHeaders(false),
+        credentials: "include",
+        cache: "no-store",
       });
       if (!res.ok) {
         throw new Error(await parseApiError(res));
@@ -402,6 +428,8 @@ function GoldenQuestionsPage() {
       const res = await fetch(`${endpointBase}/${item.id}/evaluate`, {
         method: "POST",
         headers: authHeaders(true),
+        credentials: "include",
+        cache: "no-store",
         body: JSON.stringify({
           useAi: useAiEvaluation,
           ...(additionalContext.trim()
@@ -458,6 +486,8 @@ function GoldenQuestionsPage() {
       const res = await fetch(`${endpointBase}/import-csv`, {
         method: "POST",
         headers: authHeaders(true),
+        credentials: "include",
+        cache: "no-store",
         body: JSON.stringify({ csvContent: csvText }),
       });
       if (!res.ok) {
@@ -508,7 +538,6 @@ function GoldenQuestionsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           <button
             type="button"
             onClick={() => setShowCsvImport((prev) => !prev)}
@@ -829,7 +858,7 @@ function GoldenQuestionsPage() {
             </select>
           </label>
         </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+        {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-neutral-200 px-4 py-3 text-xs dark:border-neutral-800">
           <label className="flex cursor-pointer items-center gap-2">
             <input

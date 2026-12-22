@@ -11,10 +11,7 @@ import {
 import { ArrowLeft, Check, Copy, Pencil, Plus, ShieldCheck, ShieldOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from "@/components/app/LanguageCookieManager";
+import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
 import { ConfirmDelete, EmptyState, ErrorBox, StatusBadge, Synonyms } from "@/components/app/bits";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +34,37 @@ import { useOrgRole } from "@/lib/use-org";
 export const Route = createFileRoute("/orgs/$orgId/models/$modelId")({
   component: ModelDetailRouteComponent,
 });
+
+/* -------------------------------------------------------------------------- */
+/* Production API Base Resolution                                             */
+/* -------------------------------------------------------------------------- */
+
+const PRODUCTION_API_BASE_URL = "https://powerbi-llm.vercel.app/api/v1";
+
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim();
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : "http://localhost:3000/api/v1");
+  const trimmed = raw.replace(/\/+$/, "");
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `${trimmed}/api/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+/* -------------------------------------------------------------------------- */
+/* Pagination Constants & Helpers                                             */
+/* -------------------------------------------------------------------------- */
 
 const DEFAULT_PAGE_SIZE = 10;
 const MIN_PAGE_SIZE = 1;
@@ -66,6 +94,10 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | "ell
   return pages;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Route Component                                                            */
+/* -------------------------------------------------------------------------- */
+
 function ModelDetailRouteComponent() {
   const { t } = useTranslation();
 
@@ -86,42 +118,53 @@ function ModelDetail() {
   const role = useOrgRole(orgId);
   const qc = useQueryClient();
   const navigate = useNavigate();
+
   const model = useQuery({
     queryKey: qk.model(orgId, modelId),
     queryFn: () => api.model(orgId, modelId),
+    staleTime: 30_000,
+    retry: 1,
   });
+
   const measures = useQuery({
     queryKey: qk.measures(orgId, modelId),
     queryFn: () => api.measures(orgId, modelId),
+    staleTime: 30_000,
+    retry: 1,
   });
+
   const [editing, setEditing] = useState<Measure | "new" | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [pageSizeInput, setPageSizeInput] = useState<string>(String(DEFAULT_PAGE_SIZE));
 
   const refresh = () => {
-    qc.invalidateQueries({ queryKey: qk.model(orgId, modelId) });
-    qc.invalidateQueries({ queryKey: qk.measures(orgId, modelId) });
+    void qc.invalidateQueries({ queryKey: qk.model(orgId, modelId) });
+    void qc.invalidateQueries({ queryKey: qk.measures(orgId, modelId) });
   };
+
   const onErr = (e: Error) => toast.error(e.message);
+
   const approveModel = useMutation({
     mutationFn: () => api.approveModel(orgId, modelId),
     onSuccess: () => {
       refresh();
-      qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
+      void qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
       toast.success(t("Model approved"));
     },
     onError: onErr,
   });
+
   const deleteModel = useMutation({
     mutationFn: () => api.deleteModel(orgId, modelId),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
-      navigate({ to: "/orgs/$orgId/models", params: { orgId } });
+      void qc.invalidateQueries({ queryKey: qk.modelsAll(orgId) });
+      void navigate({ to: "/orgs/$orgId/models", params: { orgId } });
       toast.success(t("Model deleted"));
     },
     onError: onErr,
   });
+
   const approval = useMutation({
     mutationFn: ({ id, on }: { id: string; on: boolean }) =>
       api.setMeasureApproval(orgId, modelId, id, on),
@@ -131,6 +174,7 @@ function ModelDetail() {
     },
     onError: onErr,
   });
+
   const delMeasure = useMutation({
     mutationFn: (id: string) => api.deleteMeasure(orgId, modelId, id),
     onSuccess: () => {
@@ -196,9 +240,12 @@ function ModelDetail() {
   if (model.error) return <ErrorBox error={model.error} />;
 
   const activeLang = i18n.language || "en";
+  const isModelApproved =
+    model.data?.status?.toUpperCase() === "APPROVED" ||
+    model.data?.status === t("Approved");
 
   return (
-    <div data-lang={activeLang}>
+    <div data-lang={activeLang} data-api-base={API_BASE_URL}>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
         <Link
           to="/orgs/$orgId/models"
@@ -208,7 +255,6 @@ function ModelDetail() {
           <ArrowLeft className="size-4" />
           {t("Models")}
         </Link>
-        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </div>
 
       <div className="mb-8 grid gap-4 sm:flex sm:items-start sm:justify-between">
@@ -232,14 +278,14 @@ function ModelDetail() {
         </div>
         {can(role, "ADMIN") && (
           <div className="flex shrink-0 gap-2">
-            {model.data?.status !== t("Approved") && (
+            {!isModelApproved && (
               <Button
                 variant="outline"
                 onClick={() => approveModel.mutate()}
                 disabled={approveModel.isPending}
               >
                 <ShieldCheck />
-                {t("Approve models")}
+                {t("Approve model")}
               </Button>
             )}
             <ConfirmDelete
@@ -365,6 +411,7 @@ function ModelDetail() {
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={approval.isPending}
                         onClick={() => approval.mutate({ id: m.id, on: !m.approved })}
                       >
                         {m.approved ? (
@@ -524,16 +571,25 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
   const q = useQuery({
     queryKey: qk.llm(orgId, modelId),
     queryFn: () => api.llmContext(orgId, modelId),
+    staleTime: 30_000,
+    retry: 1,
   });
   const [copied, setCopied] = useState(false);
+
   if (q.error) return <ErrorBox error={q.error} />;
   if (!q.data) return <Skeleton className="h-64" />;
+
   const json = JSON.stringify(q.data, null, 2);
   const copy = async () => {
-    await navigator.clipboard.writeText(json);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    try {
+      await navigator.clipboard.writeText(json);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error(t("Failed to copy JSON to clipboard"));
+    }
   };
+
   return (
     <div>
       <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
@@ -567,14 +623,16 @@ function MeasureDialog({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+
   const save = useMutation({
     mutationFn: (b: MeasureInput) =>
       measure
         ? api.updateMeasure(orgId, modelId, measure.id, b)
         : api.createMeasure(orgId, modelId, b),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.model(orgId, modelId) });
-      qc.invalidateQueries({ queryKey: qk.measures(orgId, modelId) });
+      void qc.invalidateQueries({ queryKey: qk.model(orgId, modelId) });
+      void qc.invalidateQueries({ queryKey: qk.measures(orgId, modelId) });
+      void qc.invalidateQueries({ queryKey: qk.llm(orgId, modelId) });
       toast.success(
         measure
           ? measure.approved
@@ -586,6 +644,7 @@ function MeasureDialog({
     },
     onError: (e) => toast.error(e.message),
   });
+
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -598,6 +657,7 @@ function MeasureDialog({
       synonyms: splitSynonyms(s("synonyms")),
     });
   };
+
   {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

@@ -12,11 +12,9 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
+import { session } from '@/lib/api'
 import { meQuery } from '@/lib/use-org'
 
 export const Route = createFileRoute('/orgs/$orgId/user')({
@@ -27,12 +25,34 @@ export const Route = createFileRoute('/orgs/$orgId/user')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const sessionUrl = session.getApiUrl()?.trim()
+  const raw =
+    envBase ||
+    sessionUrl ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  if (trimmed.endsWith('/api')) {
+    return `${trimmed}/v1`
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const ROLES = ['OWNER', 'ADMIN', 'EDITOR', 'VIEWER'] as const
 type Role = (typeof ROLES)[number]
@@ -146,181 +166,6 @@ const EMPTY_FORM: UserFormState = {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Authentication                                                             */
-/* -------------------------------------------------------------------------- */
-
-const TOKEN_STORAGE_KEYS = [
-  'accessToken',
-  'access_token',
-  'token',
-  'authToken',
-  'auth_token',
-  'jwt',
-  'auth',
-  'session',
-  'user',
-] as const
-
-const TOKEN_OBJECT_KEYS = [
-  'accessToken',
-  'access_token',
-  'token',
-  'authToken',
-  'auth_token',
-  'jwt',
-] as const
-
-const JWT_PATTERN = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
-
-function isJwtValid(token: string): boolean {
-  if (!JWT_PATTERN.test(token)) {
-    return true
-  }
-
-  try {
-    const payloadSegment = token.split('.')[1]
-    const base64 = payloadSegment.replace(/-/g, '+').replace(/_/g, '/')
-    const padded = base64.padEnd(
-      base64.length + ((4 - (base64.length % 4)) % 4),
-      '=',
-    )
-    const decoded = JSON.parse(atob(padded)) as { exp?: unknown }
-
-    if (typeof decoded.exp === 'number') {
-      return decoded.exp * 1000 > Date.now()
-    }
-  } catch {
-    return false
-  }
-
-  return true
-}
-
-function extractToken(
-  value: unknown,
-  depth = 0,
-  requireJwtFormat = false,
-): string | null {
-  if (!value || depth > 4) {
-    return null
-  }
-
-  if (typeof value === 'string') {
-    const normalized = value.trim()
-    if (!normalized) {
-      return null
-    }
-
-    if (normalized.startsWith('Bearer ')) {
-      const stripped = normalized.slice(7).trim()
-      return stripped && (!requireJwtFormat || JWT_PATTERN.test(stripped))
-        ? stripped
-        : null
-    }
-
-    if (
-      (normalized.startsWith('{') && normalized.endsWith('}')) ||
-      (normalized.startsWith('"') && normalized.endsWith('"'))
-    ) {
-      try {
-        const parsed: unknown = JSON.parse(normalized)
-        return extractToken(parsed, depth + 1, requireJwtFormat)
-      } catch {
-        return !requireJwtFormat || JWT_PATTERN.test(normalized)
-          ? normalized
-          : null
-      }
-    }
-
-    if (requireJwtFormat && !JWT_PATTERN.test(normalized)) {
-      return null
-    }
-
-    return normalized
-  }
-
-  if (typeof value === 'object') {
-    const record = value as Record<string, unknown>
-    for (const key of TOKEN_OBJECT_KEYS) {
-      if (key in record) {
-        const found = extractToken(record[key], depth + 1, requireJwtFormat)
-        if (found) {
-          return found
-        }
-      }
-    }
-    for (const nested of Object.values(record)) {
-      if (nested && typeof nested === 'object') {
-        const found = extractToken(nested, depth + 1, requireJwtFormat)
-        if (found) {
-          return found
-        }
-      }
-    }
-  }
-
-  return null
-}
-
-function getToken(): string | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-
-  const storages: Storage[] = []
-  try {
-    storages.push(window.localStorage)
-  } catch {
-    // Ignore storage read errors.
-  }
-  try {
-    storages.push(window.sessionStorage)
-  } catch {
-    // Ignore storage read errors.
-  }
-
-  let fallbackExpiredToken: string | null = null
-
-  for (const storage of storages) {
-    for (const key of TOKEN_STORAGE_KEYS) {
-      try {
-        const token = extractToken(storage.getItem(key))
-        if (token) {
-          if (isJwtValid(token)) {
-            return token
-          }
-          fallbackExpiredToken ??= token
-        }
-      } catch {
-        // Ignore storage read errors.
-      }
-    }
-  }
-
-  for (const storage of storages) {
-    try {
-      for (let index = 0; index < storage.length; index += 1) {
-        const key = storage.key(index)
-        if (!key) {
-          continue
-        }
-        const token = extractToken(storage.getItem(key), 0, true)
-        if (token) {
-          if (isJwtValid(token)) {
-            return token
-          }
-          fallbackExpiredToken ??= token
-        }
-      }
-    } catch {
-      // Ignore storage iteration errors.
-    }
-  }
-
-  return fallbackExpiredToken
-}
-
-/* -------------------------------------------------------------------------- */
 /* HTTP & Helpers                                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -342,7 +187,7 @@ function getErrorMessage(body: unknown, fallback: string): string {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken()
+  const token = session.getToken()
   const headers = new Headers(init.headers)
 
   if (!headers.has('Accept')) {
@@ -359,7 +204,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
   let response: Response
 
   try {
@@ -474,7 +319,7 @@ function UserPage() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [form, setForm] = useState<UserFormState>(EMPTY_FORM)
 
-  // Create new user modal/panel state
+  // Create new user panel state
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [newName, setNewName] = useState('')
   const [newEmail, setNewEmail] = useState('')
@@ -912,13 +757,10 @@ function UserPage() {
       newUserPassword.length > LIMITS.passwordMax
     ) {
       setErrorMessage(
-        t(
-          'New password must be between {{min}} and {{max}} characters.',
-          {
-            min: LIMITS.passwordMin,
-            max: LIMITS.passwordMax,
-          },
-        ),
+        t('New password must be between {{min}} and {{max}} characters.', {
+          min: LIMITS.passwordMin,
+          max: LIMITS.passwordMax,
+        }),
       )
       return
     }
@@ -956,12 +798,17 @@ function UserPage() {
 
   const trimmedPreviewUrl = form.avatarUrl.trim()
   const showAvatarImage = Boolean(trimmedPreviewUrl) && !avatarPreviewFailed
+  const activeLang = i18n.language || 'en'
 
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-700'
 
   return (
-    <main className="mx-auto max-w-7xl space-y-6 p-6">
+    <main
+      data-lang={activeLang}
+      data-api-base={API_BASE_URL}
+      className="mx-auto max-w-7xl space-y-6 p-6"
+    >
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">{t('Users & Profile')}</h1>
@@ -973,8 +820,6 @@ function UserPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
-
           <button
             type="button"
             onClick={() => void loadUsersAndProfile()}
@@ -1292,7 +1137,9 @@ function UserPage() {
                       </h2>
                       <p className="truncate text-sm text-neutral-500">
                         {form.email.trim() || selectedUser.email}
-                        {form.jobTitle.trim() ? ` · ${form.jobTitle.trim()}` : ''}
+                        {form.jobTitle.trim()
+                          ? ` · ${form.jobTitle.trim()}`
+                          : ''}
                       </p>
                     </div>
 
@@ -1538,7 +1385,7 @@ function UserPage() {
                           className={fieldClass}
                         />
                       </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+                      {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
                       <label className="block text-sm">
                         <span className="mb-1 block font-medium">
                           {t('New Password *')}
@@ -1573,7 +1420,9 @@ function UserPage() {
               </>
             ) : (
               <div className="rounded-lg border border-neutral-200 p-8 text-center text-sm text-neutral-500 dark:border-neutral-800">
-                {t('Select a user from the list to view or edit their profile.')}
+                {t(
+                  'Select a user from the list to view or edit their profile.',
+                )}
               </div>
             )}
           </div>

@@ -11,10 +11,7 @@ import {
 } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/glossary')({
@@ -25,12 +22,27 @@ export const Route = createFileRoute('/orgs/$orgId/glossary')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 
 const LIMITS = {
   term: 200,
@@ -342,7 +354,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`)
   }
 
-  const url = `${API_URL}${API_PREFIX}${path}`
+  const url = `${API_BASE_URL}${path}`
 
   let response: Response
 
@@ -673,7 +685,6 @@ function GlossaryPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* <LanguageCookieSwitcher showLabel align="right" /> */}
           {canEdit && (
             <button
               type="button"
@@ -1092,7 +1103,7 @@ function TermDialog({
             className={fieldClass}
           />
         </label>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+        {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
         <label className="block text-sm">
           <span className="mb-1 block font-medium">{t('Definition')}</span>
 
@@ -1258,9 +1269,12 @@ function DeleteDialog({
   return (
     <Modal title={t('Delete term')} onClose={onClose} disabled={busy}>
       <p className="text-sm">
-        {t('Delete {{term}}? The AI will no longer use this definition. This action cannot be undone.', {
-          term: term.term,
-        })}
+        {t(
+          'Delete {{term}}? The AI will no longer use this definition. This action cannot be undone.',
+          {
+            term: term.term,
+          },
+        )}
       </p>
 
       {error && (

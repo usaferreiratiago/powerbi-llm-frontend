@@ -3,10 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import {
-  LanguageCookieProvider,
-  LanguageCookieSwitcher,
-} from '@/components/app/LanguageCookieManager'
+import { LanguageCookieProvider } from '@/components/app/LanguageCookieManager'
 import i18n from '@/i18n'
 
 export const Route = createFileRoute('/orgs/$orgId/okta')({
@@ -17,12 +14,28 @@ export const Route = createFileRoute('/orgs/$orgId/okta')({
 /* Configuration                                                              */
 /* -------------------------------------------------------------------------- */
 
-const API_URL = (
-  (import.meta.env.VITE_API_URL as string | undefined) ??
-  'http://localhost:3000'
-).replace(/\/+$/, '')
+const PRODUCTION_API_BASE_URL = 'https://powerbi-llm.vercel.app/api/v1'
 
-const API_PREFIX = '/api/v1'
+function resolveApiBaseUrl(): string {
+  const envBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_API_URL as string | undefined)?.trim() ||
+    (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
+
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
+  const trimmed = raw.replace(/\/+$/, '')
+
+  if (/\/api\/v\d+$/i.test(trimmed)) {
+    return trimmed
+  }
+  return `${trimmed}/api/v1`
+}
+
+const API_BASE_URL = resolveApiBaseUrl()
 const TOKEN_STORAGE_KEY = 'pbi-llm.token'
 
 const tNonHook = (
@@ -157,11 +170,11 @@ async function apiRequest<T>(
 
   let response: Response
   try {
-    response = await fetch(`${API_URL}${API_PREFIX}${path}`, {
+    response = await fetch(`${API_BASE_URL}${path}`, {
       method: options.method ?? 'GET',
       headers,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      credentials: 'include',
+      credentials: token ? 'omit' : 'include',
       cache: 'no-store',
     })
   } catch {
@@ -414,6 +427,8 @@ function OrgOktaPage() {
   const fieldClass =
     'w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-sm focus:border-blue-500 focus:outline-none dark:border-neutral-700'
 
+  const defaultRedirectUri = `${API_BASE_URL}/auth/okta/callback`
+
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -430,10 +445,8 @@ function OrgOktaPage() {
             )}
           </p>
         </div>
-
-        {/* <LanguageCookieSwitcher showLabel align="right" /> */}
       </header>
-
+      {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       {banner && (
         <div
           role={banner.type === 'error' ? 'alert' : 'status'}
@@ -521,9 +534,7 @@ function OrgOktaPage() {
                 type="url"
                 value={redirectUri}
                 onChange={(e) => setRedirectUri(e.target.value)}
-                placeholder={t(
-                  'http://localhost:3000/api/v1/auth/okta/callback',
-                )}
+                placeholder={defaultRedirectUri}
                 className={`${fieldClass} font-mono`}
               />
             </label>

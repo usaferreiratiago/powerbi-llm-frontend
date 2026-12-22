@@ -791,5 +791,6 @@
   "Allowed": "Autorisé",
   "Denied": "Refusé",
   "In allowed CIDR": "Dans une plage CIDR autorisée",
-  "Zero Trust compliant": "Conforme aux exigences Zero Trust"
+  "Zero Trust compliant": "Conforme aux exigences Zero Trust",
+  "Company Name *":"Nom de l'entreprise *"
 }

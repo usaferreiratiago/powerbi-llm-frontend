@@ -791,6 +791,16 @@
   "Denied": "Verweigert",
   "In allowed CIDR": "Innerhalb des zulässigen CIDR-Bereichs",
   "Zero Trust compliant": "Zero-Trust-konform",
-  "Company Name *":"Firmenname *"
-  
+  "Company Name *":"Firmenname *",
+  "Approval workflow — editing a measure revokes its approval": "Genehmigungsprozess — das Bearbeiten einer Kennzahl hebt ihre Genehmigung auf",
+  "Curate Power BI measures, approve them, and hand your LLM only what's been signed off.": "Verwalten Sie Power-BI-Kennzahlen, genehmigen Sie diese und stellen Sie Ihrem LLM ausschließlich freigegebene Inhalte zur Verfügung.",
+  "Language set to": "Sprache eingestellt auf",
+  "Microsoft authorization URL was not returned.": "Die Microsoft-Autorisierungs-URL wurde nicht zurückgegeben.",
+  "Microsoft SSO initialization failed ({{status}}).": "Die Initialisierung des Microsoft-SSO ist fehlgeschlagen ({{status}}).",
+  "Request completed successfully.": "Die Anfrage wurde erfolgreich abgeschlossen.",
+  "Request failed with status {{status}}": "Die Anfrage ist mit dem Status {{status}} fehlgeschlagen.",
+  "Semantic governance and LLM-ready context for Power BI.": "Semantische Governance und LLM-fähiger Kontext für Power BI.",
+  "Sign in to govern your Power BI semantic models, measures and glossary.": "Melden Sie sich an, um Ihre semantischen Power-BI-Modelle, Kennzahlen und Ihr Glossar zu verwalten.",
+  "Sign in — Ledger": "Anmelden — Ledger",
+  "Workspace created": "Arbeitsbereich erstellt"
 }

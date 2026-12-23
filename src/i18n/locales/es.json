@@ -1507,6 +1507,9 @@
   "Unable to run VPN test.": "No se pudo ejecutar la prueba de VPN.",
   "Unable to save organization VPN configuration.": "No se pudo guardar la configuración de VPN de la organización.",
   "WireGuard": "WireGuard",
-  "You must be signed in to view or configure organization VPN settings.": "Debe iniciar sesión para ver o configurar los ajustes de VPN de la organización."
+  "You must be signed in to view or configure organization VPN settings.": "Debe iniciar sesión para ver o configurar los ajustes de VPN de la organización.",
+  "Search measures by name, DAX/SQL expression, definition, description, or synonym...": "Buscar medidas por nombre, expresión DAX/SQL, definición, descripción o sinónimo...",
+  "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...": "Buscar en el contexto del LLM (medidas, expresiones, términos del glosario, definiciones y sinónimos)...",
+  "Search LLM context": "Buscar en el contexto del LLM"
 
 }

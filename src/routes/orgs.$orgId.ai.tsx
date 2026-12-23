@@ -28,7 +28,11 @@ function resolveApiBaseUrl(): string {
     (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim() ||
     (import.meta.env.VITE_API_URL as string | undefined)?.trim()
 
-  const raw = envBase || (import.meta.env.PROD ? PRODUCTION_API_BASE_URL : 'http://localhost:3000/api/v1')
+  const raw =
+    envBase ||
+    (import.meta.env.PROD
+      ? PRODUCTION_API_BASE_URL
+      : 'http://localhost:3000/api/v1')
   const trimmed = raw.replace(/\/+$/, '')
 
   if (/\/api\/v\d+$/i.test(trimmed)) {
@@ -145,6 +149,8 @@ class ApiError extends Error {
   }
 }
 
+const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite'
+
 const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
   CLAUDE: {
     provider: 'CLAUDE',
@@ -160,12 +166,16 @@ const FALLBACK_CATALOG: Record<AiProvider, ProviderCatalogItem> = {
   GEMINI: {
     provider: 'GEMINI',
     name: 'Gemini (Google)',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: GEMINI_DEFAULT_MODEL,
     defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     models: [
-      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', recommended: true },
-      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
-      { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+      {
+        id: GEMINI_DEFAULT_MODEL,
+        label: 'Gemini 3.5 Flash-Lite',
+        recommended: true,
+      },
+      { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+      { id: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro' },
     ],
   },
   OPENAI: {
@@ -480,19 +490,63 @@ function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
 
+function normalizeGeminiModel(rawModel: string): string {
+  const trimmed = rawModel.trim().replace(/^models\//i, '')
+  if (!trimmed || trimmed.toLowerCase() === 'gemini-2.5-flash') {
+    return GEMINI_DEFAULT_MODEL
+  }
+  return trimmed
+}
+
+function normalizeProviderModels(
+  provider: AiProvider,
+  models: AiModelOption[] | undefined,
+): AiModelOption[] {
+  const fallback = FALLBACK_CATALOG[provider].models
+  if (!Array.isArray(models) || models.length === 0) {
+    return fallback
+  }
+  if (provider !== 'GEMINI') {
+    return models
+  }
+
+  const normalized = models.map((item) => {
+    const id = normalizeGeminiModel(item.id)
+    const label =
+      item.id === 'gemini-2.5-flash' || id === GEMINI_DEFAULT_MODEL
+        ? 'Gemini 3.5 Flash-Lite'
+        : item.label
+    return { ...item, id, label }
+  })
+
+  const deduped = new Map<string, AiModelOption>()
+  for (const item of normalized) {
+    if (!deduped.has(item.id)) {
+      deduped.set(item.id, item)
+    }
+  }
+  return Array.from(deduped.values())
+}
+
 function buildDefaultConfig(
   orgId: string,
   provider: AiProvider,
   catalogItem?: ProviderCatalogItem,
 ): AiProviderConfig {
   const fallback = catalogItem ?? FALLBACK_CATALOG[provider]
+  const availableModels = normalizeProviderModels(provider, fallback.models)
+  const defaultModel =
+    provider === 'GEMINI'
+      ? normalizeGeminiModel(fallback.defaultModel)
+      : fallback.defaultModel
+
   return {
     id: null,
     organizationId: orgId,
     provider,
     providerName: fallback.name,
-    model: fallback.defaultModel,
-    availableModels: fallback.models,
+    model: defaultModel,
+    availableModels,
     hasApiKey: false,
     hasSavedApiKey: false,
     maskedApiKey: null,
@@ -507,8 +561,11 @@ function buildDefaultConfig(
 }
 
 function configToForm(cfg: AiProviderConfig): ConfigFormState {
+  const model =
+    cfg.provider === 'GEMINI' ? normalizeGeminiModel(cfg.model) : cfg.model
+
   return {
-    model: cfg.model,
+    model,
     apiKey: '',
     baseUrl: cfg.baseUrl ?? '',
     systemPrompt: cfg.systemPrompt ?? '',
@@ -586,10 +643,14 @@ function AiSettingsPage() {
         list.find((item) => item.provider === provider) ??
         buildDefaultConfig(orgId, provider)
       const knownIds = new Set(found.availableModels.map((m) => m.id))
+      const normalizedModel =
+        provider === 'GEMINI'
+          ? normalizeGeminiModel(found.model)
+          : found.model
       selectedProviderRef.current = provider
       setSelectedProvider(provider)
-      setCustomModelMode(!knownIds.has(found.model))
-      setForm(configToForm(found))
+      setCustomModelMode(!knownIds.has(normalizedModel))
+      setForm(configToForm({ ...found, model: normalizedModel }))
       setFormError(null)
     },
     [orgId],
@@ -639,7 +700,14 @@ function AiSettingsPage() {
         Array.isArray(providersOutcome.value)
       ) {
         for (const item of providersOutcome.value) {
-          catalogMap.set(item.provider, item)
+          catalogMap.set(item.provider, {
+            ...item,
+            defaultModel:
+              item.provider === 'GEMINI'
+                ? normalizeGeminiModel(item.defaultModel)
+                : item.defaultModel,
+            models: normalizeProviderModels(item.provider, item.models),
+          })
         }
       }
 
@@ -652,14 +720,21 @@ function AiSettingsPage() {
         const cat = catalogMap.get(provider)
         const existing = byProvider.get(provider)
         if (existing) {
+          const normalizedModel =
+            provider === 'GEMINI'
+              ? normalizeGeminiModel(existing.model)
+              : existing.model
           return {
             ...existing,
+            model: normalizedModel,
             organizationId: existing.organizationId || orgId,
             providerName: existing.providerName || cat?.name || provider,
-            availableModels:
+            availableModels: normalizeProviderModels(
+              provider,
               existing.availableModels?.length > 0
                 ? existing.availableModels
-                : (cat?.models ?? []),
+                : cat?.models,
+            ),
           }
         }
         return buildDefaultConfig(orgId, provider, cat)
@@ -780,7 +855,7 @@ function AiSettingsPage() {
   const availableModels = useMemo(
     () =>
       activeConfig?.availableModels?.length
-        ? activeConfig.availableModels
+        ? normalizeProviderModels(selectedProvider, activeConfig.availableModels)
         : FALLBACK_CATALOG[selectedProvider].models,
     [activeConfig, selectedProvider],
   )
@@ -791,7 +866,11 @@ function AiSettingsPage() {
       return
     }
 
-    const trimmedModel = form.model.trim()
+    const rawModel = form.model.trim()
+    const trimmedModel =
+      selectedProvider === 'GEMINI'
+        ? normalizeGeminiModel(rawModel)
+        : rawModel
     const trimmedKey = form.apiKey.trim()
     const trimmedBaseUrl = form.baseUrl.trim()
     const trimmedSystemPrompt = form.systemPrompt.trim()
@@ -872,6 +951,10 @@ function AiSettingsPage() {
 
       const normalizedSaved: AiProviderConfig = {
         ...saved,
+        model:
+          saved.provider === 'GEMINI'
+            ? normalizeGeminiModel(saved.model)
+            : saved.model,
         organizationId: saved.organizationId || orgId,
       }
 
@@ -932,7 +1015,7 @@ function AiSettingsPage() {
         `/organizations/${encodeURIComponent(orgId)}/ai/configs/${encodeURIComponent(selectedProvider)}`,
         { method: 'DELETE' },
       )
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       const resetItem = buildDefaultConfig(orgId, selectedProvider)
       const updatedList = configs.map((item) =>
         item.provider === selectedProvider ? resetItem : item,
@@ -981,21 +1064,32 @@ function AiSettingsPage() {
 
     try {
       const trimmedBaseUrl = form.baseUrl.trim()
+      const rawModel = form.model.trim()
+      const resolvedModel = rawModel
+        ? selectedProvider === 'GEMINI'
+          ? normalizeGeminiModel(rawModel)
+          : rawModel
+        : undefined
+
       const response = await request<GenerateAiResponse>(
         `/organizations/${encodeURIComponent(orgId)}/ai/generate`,
         {
           method: 'POST',
           body: JSON.stringify({
             provider: selectedProvider,
-            model: form.model.trim() || undefined,
+            model: resolvedModel,
             ...(trimmedBaseUrl ? { baseUrl: trimmedBaseUrl } : {}),
             prompt: trimmedPrompt,
           }),
         },
       )
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
       setGenResult({
         ...response,
+        model:
+          response.provider === 'GEMINI'
+            ? normalizeGeminiModel(response.model)
+            : response.model,
         organizationId: response.organizationId || orgId,
       })
     } catch (error) {
@@ -1234,7 +1328,7 @@ function AiSettingsPage() {
                       setForm((prev) => ({ ...prev, model: event.target.value }))
                     }
                     placeholder={t(
-                      'e.g. claude-sonnet-4-5, gemini-2.5-pro, gpt-4.1',
+                      'e.g. claude-sonnet-4-5, gemini-3.5-flash-lite, gpt-4.1',
                     )}
                     className={fieldClass}
                   />
@@ -1491,3 +1585,4 @@ function AiSettingsPage() {
     </main>
   )
 }
+

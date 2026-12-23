@@ -8,7 +8,17 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { ArrowLeft, Check, Copy, Pencil, Plus, ShieldCheck, ShieldOff } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Copy,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  ShieldOff,
+  X,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { LanguageCookieProvider } from "@/components/app/LanguageCookieManager";
@@ -63,7 +73,7 @@ function resolveApiBaseUrl(): string {
 export const API_BASE_URL = resolveApiBaseUrl();
 
 /* -------------------------------------------------------------------------- */
-/* Pagination Constants & Helpers                                             */
+/* Pagination & Search Helpers                                                */
 /* -------------------------------------------------------------------------- */
 
 const DEFAULT_PAGE_SIZE = 10;
@@ -92,6 +102,21 @@ function getPageNumbers(currentPage: number, totalPages: number): (number | "ell
   if (end < totalPages - 1) pages.push("ellipsis");
   pages.push(totalPages);
   return pages;
+}
+
+function matchesQuery(value: unknown, query: string): boolean {
+  if (!query) return true;
+  if (value == null) return false;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value).toLowerCase().includes(query);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => matchesQuery(item, query));
+  }
+  if (typeof value === "object") {
+    return Object.values(value).some((v) => matchesQuery(v, query));
+  }
+  return false;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -134,6 +159,7 @@ function ModelDetail() {
   });
 
   const [editing, setEditing] = useState<Measure | "new" | null>(null);
+  const [measureSearch, setMeasureSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [pageSizeInput, setPageSizeInput] = useState<string>(String(DEFAULT_PAGE_SIZE));
@@ -186,6 +212,19 @@ function ModelDetail() {
 
   const list = measures.data ?? [];
   const approved = list.filter((m) => m.approved).length;
+  const normalizedMeasureSearch = measureSearch.trim().toLowerCase();
+
+  const filteredList = useMemo(() => {
+    if (!normalizedMeasureSearch) return list;
+    return list.filter(
+      (m) =>
+        matchesQuery(m.name, normalizedMeasureSearch) ||
+        matchesQuery(m.description, normalizedMeasureSearch) ||
+        matchesQuery(m.expression, normalizedMeasureSearch) ||
+        matchesQuery(m.businessDefinition, normalizedMeasureSearch) ||
+        matchesQuery(m.synonyms, normalizedMeasureSearch),
+    );
+  }, [list, normalizedMeasureSearch]);
 
   const applyPageSize = (next: number) => {
     const sanitized = sanitizePageSize(next);
@@ -220,8 +259,12 @@ function ModelDetail() {
   };
 
   const effectivePageSize = sanitizePageSize(pageSize);
-  const totalPages = Math.max(1, Math.ceil(list.length / effectivePageSize));
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / effectivePageSize));
   const currentPage = Math.min(page, totalPages);
+
+  useEffect(() => {
+    setPage(1);
+  }, [normalizedMeasureSearch]);
 
   useEffect(() => {
     if (page > totalPages) {
@@ -231,11 +274,12 @@ function ModelDetail() {
 
   const paginatedMeasures = useMemo(() => {
     const start = (currentPage - 1) * effectivePageSize;
-    return list.slice(start, start + effectivePageSize);
-  }, [list, currentPage, effectivePageSize]);
+    return filteredList.slice(start, start + effectivePageSize);
+  }, [filteredList, currentPage, effectivePageSize]);
 
-  const rangeStart = list.length === 0 ? 0 : (currentPage - 1) * effectivePageSize + 1;
-  const rangeEnd = Math.min(list.length, currentPage * effectivePageSize);
+  const rangeStart =
+    filteredList.length === 0 ? 0 : (currentPage - 1) * effectivePageSize + 1;
+  const rangeEnd = Math.min(filteredList.length, currentPage * effectivePageSize);
 
   if (model.error) return <ErrorBox error={model.error} />;
 
@@ -326,48 +370,82 @@ function ModelDetail() {
               </Button>
             )}
           </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
           {list.length > 0 && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card/50 px-3.5 py-2.5 text-xs text-muted-foreground">
-              <span>
-                {t("Showing")}{" "}
-                <strong>
-                  {rangeStart}–{rangeEnd}
-                </strong>{" "}
-                {t("of")} <strong>{list.length}</strong>{" "}
-                {list.length === 1 ? t("measure") : t("measures")}
-              </span>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <label htmlFor="model-measures-per-page" className="font-medium">
-                  {t("Per page:")}
-                </label>
+            <div className="mb-4 space-y-3">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  id="model-measures-per-page"
-                  type="number"
-                  inputMode="numeric"
-                  min={MIN_PAGE_SIZE}
-                  max={MAX_PAGE_SIZE}
-                  step={1}
-                  aria-label={t("Measures per page")}
-                  value={pageSizeInput}
-                  onChange={handlePageSizeChange}
-                  onBlur={handlePageSizeBlur}
-                  className="h-8 w-20 font-mono text-xs"
+                  type="search"
+                  value={measureSearch}
+                  onChange={(e) => setMeasureSearch(e.target.value)}
+                  placeholder={t(
+                    "Search measures by name, DAX/SQL expression, definition, description, or synonym...",
+                  )}
+                  aria-label={t("Search measures")}
+                  className="pl-9 pr-9"
                 />
-                <div className="flex items-center gap-1" aria-label={t("Quick page sizes")}>
-                  {PAGE_SIZE_PRESETS.map((preset) => (
-                    <Button
-                      key={preset}
-                      type="button"
-                      size="sm"
-                      variant={effectivePageSize === preset ? "default" : "outline"}
-                      onClick={() => applyPageSize(preset)}
-                      className="h-7 px-2 text-xs"
-                    >
-                      {preset}
-                    </Button>
-                  ))}
+                {measureSearch && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setMeasureSearch("")}
+                    aria-label={t("Clear measure search")}
+                    className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-4" />
+                  </Button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card/50 px-3.5 py-2.5 text-xs text-muted-foreground">
+                <span>
+                  {t("Showing")}{" "}
+                  <strong>
+                    {rangeStart}–{rangeEnd}
+                  </strong>{" "}
+                  {t("of")} <strong>{filteredList.length}</strong>{" "}
+                  {filteredList.length === 1 ? t("measure") : t("measures")}
+                  {normalizedMeasureSearch && (
+                    <>
+                      {" "}
+                      ({t("filtered from")} {list.length})
+                    </>
+                  )}
+                </span>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label htmlFor="model-measures-per-page" className="font-medium">
+                    {t("Per page:")}
+                  </label>
+                  <Input
+                    id="model-measures-per-page"
+                    type="number"
+                    inputMode="numeric"
+                    min={MIN_PAGE_SIZE}
+                    max={MAX_PAGE_SIZE}
+                    step={1}
+                    aria-label={t("Measures per page")}
+                    value={pageSizeInput}
+                    onChange={handlePageSizeChange}
+                    onBlur={handlePageSizeBlur}
+                    className="h-8 w-20 font-mono text-xs"
+                  />
+                  <div className="flex items-center gap-1" aria-label={t("Quick page sizes")}>
+                    {PAGE_SIZE_PRESETS.map((preset) => (
+                      <Button
+                        key={preset}
+                        type="button"
+                        size="sm"
+                        variant={effectivePageSize === preset ? "default" : "outline"}
+                        onClick={() => applyPageSize(preset)}
+                        className="h-7 px-2 text-xs"
+                      >
+                        {preset}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -380,6 +458,15 @@ function ModelDetail() {
               title={t("No measures")}
               text={t(
                 "Add DAX or SQL measures with a business definition and synonyms.",
+              )}
+            />
+          )}
+          {measures.data && list.length > 0 && filteredList.length === 0 && (
+            <EmptyState
+              title={t("No matching measures")}
+              text={t(
+                'No measures matched "{{query}}". Try another search term.',
+                { query: measureSearch.trim() },
               )}
             />
           )}
@@ -472,7 +559,7 @@ function ModelDetail() {
             ))}
           </div>
 
-          {list.length > 0 && (
+          {filteredList.length > 0 && (
             <nav
               aria-label={t("Measures pagination")}
               className="mt-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground"
@@ -574,12 +661,26 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
     staleTime: 30_000,
     retry: 1,
   });
+  const [search, setSearch] = useState("");
   const [copied, setCopied] = useState(false);
 
-  if (q.error) return <ErrorBox error={q.error} />;
-  if (!q.data) return <Skeleton className="h-64" />;
+  const normalizedSearch = search.trim().toLowerCase();
 
-  const json = JSON.stringify(q.data, null, 2);
+  const filteredPayload = useMemo(() => {
+    if (!q.data) return null;
+    if (!normalizedSearch) return q.data;
+
+    return {
+      ...q.data,
+      measures: q.data.measures.filter((m) => matchesQuery(m, normalizedSearch)),
+      glossary: q.data.glossary.filter((g) => matchesQuery(g, normalizedSearch)),
+    };
+  }, [q.data, normalizedSearch]);
+
+  if (q.error) return <ErrorBox error={q.error} />;
+  if (!q.data || !filteredPayload) return <Skeleton className="h-64" />;
+
+  const json = JSON.stringify(filteredPayload, null, 2);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(json);
@@ -591,11 +692,39 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
   };
 
   return (
-    <div>
-      <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+    <div className="space-y-4">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder={t(
+            "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...",
+          )}
+          aria-label={t("Search LLM context")}
+          className="pl-9 pr-9"
+        />
+        {search && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setSearch("")}
+            aria-label={t("Clear LLM context search")}
+            className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <X className="size-4" />
+          </Button>
+        )}
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <p className="text-sm text-muted-foreground">
-          {q.data.measures.length} {t("approved measures and")}{" "}
-          {q.data.glossary.length}{" "}
+          {filteredPayload.measures.length}
+          {normalizedSearch ? `/${q.data.measures.length}` : ""}{" "}
+          {t("approved measures and")} {filteredPayload.glossary.length}
+          {normalizedSearch ? `/${q.data.glossary.length}` : ""}{" "}
           {t("glossary terms — the exact payload served to your LLM.")}
         </p>
         <Button variant="outline" onClick={copy}>
@@ -603,6 +732,7 @@ function LlmContextPanel({ orgId, modelId }: { orgId: string; modelId: string })
           {copied ? t("Copied") : t("Copy JSON")}
         </Button>
       </div>
+
       <pre className="max-h-150 overflow-auto rounded-lg bg-sidebar p-5 font-mono text-xs leading-relaxed text-sidebar-accent-foreground">
         {json}
       </pre>
@@ -658,7 +788,6 @@ function MeasureDialog({
     });
   };
 
-  {/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
@@ -734,3 +863,4 @@ function MeasureDialog({
     </Dialog>
   );
 }
+

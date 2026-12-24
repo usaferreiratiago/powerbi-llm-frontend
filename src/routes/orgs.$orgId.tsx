@@ -1,4 +1,4 @@
-// src/routes/orgs.$orgId.tsx
+
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   createFileRoute,
@@ -38,7 +38,7 @@ import {
 import { useEffect, useState, type ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast as sonnerToast } from 'sonner'
-import { Logo, RoleBadge } from '@/components/app/bits'
+import { Logo } from '@/components/app/bits'
 import {
   LanguageCookieProvider,
   LanguageCookieSwitcher,
@@ -113,6 +113,7 @@ function resolveApiBaseUrl(): string {
     (import.meta.env.VITE_BACKEND_URL as string | undefined)?.trim()
 
   const sessionUrl = session.getApiUrl()?.trim()
+
   const raw =
     envBase ||
     sessionUrl ||
@@ -125,9 +126,11 @@ function resolveApiBaseUrl(): string {
   if (/\/api\/v\d+$/i.test(trimmed)) {
     return trimmed
   }
+
   if (trimmed.endsWith('/api')) {
     return `${trimmed}/v1`
   }
+
   return `${trimmed}/api/v1`
 }
 
@@ -151,15 +154,77 @@ type NormalizedMembership = {
   role: Role
 }
 
+const ROLE_TRANSLATION_KEYS: Record<Role, string> = {
+  OWNER: 'roles.Owner',
+  ADMIN: 'roles.Admin',
+  EDITOR: 'roles.Editor',
+  VIEWER: 'roles.Viewer',
+}
+
+const ROLE_BADGE_STYLES: Record<Role, string> = {
+  OWNER:
+    'border-purple-500/30 bg-purple-500/10 text-purple-600 dark:text-purple-400',
+  ADMIN:
+    'border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400',
+  EDITOR:
+    'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400',
+  VIEWER:
+    'border-muted-foreground/30 bg-muted text-muted-foreground',
+}
+
+function normalizeRole(raw: unknown): Role | null {
+  const normalized = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+
+  switch (normalized) {
+    case 'OWNER':
+      return 'OWNER'
+
+    case 'ADMIN':
+    case 'ADMINISTRATOR':
+      return 'ADMIN'
+
+    case 'EDITOR':
+      return 'EDITOR'
+
+    case 'VIEWER':
+      return 'VIEWER'
+
+    default:
+      return null
+  }
+}
+
+function translateRole(
+  role: unknown,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  const normalizedRole = normalizeRole(role)
+
+  if (!normalizedRole) {
+    return String(role ?? '')
+  }
+
+  return t(ROLE_TRANSLATION_KEYS[normalizedRole], {
+    defaultValue: normalizedRole,
+  })
+}
+
 function normalizeMemberships(raw: unknown): NormalizedMembership[] {
   if (!Array.isArray(raw)) return []
 
   return raw
     .map((item): NormalizedMembership | null => {
       if (!item || typeof item !== 'object') return null
+
       const entry = item as {
-        role?: Role
-        organization?: { id?: string; name?: string; slug?: string }
+        role?: unknown
+        organization?: {
+          id?: string
+          name?: string
+          slug?: string
+        }
         organizationId?: string
         organizationName?: string
         organizationSlug?: string
@@ -168,18 +233,48 @@ function normalizeMemberships(raw: unknown): NormalizedMembership[] {
       const id = entry.organization?.id ?? entry.organizationId
       const name = entry.organization?.name ?? entry.organizationName
       const slug = entry.organization?.slug ?? entry.organizationSlug
+      const role = normalizeRole(entry.role)
 
-      if (!id || !entry.role) return null
+      if (!id || !role) return null
 
       return {
         id,
         name: name ?? 'Organization',
         ...(slug ? { slug } : {}),
-        role: entry.role,
+        role,
       }
     })
-    .filter((m): m is NormalizedMembership => m !== null)
+    .filter((membership): membership is NormalizedMembership => {
+      return membership !== null
+    })
 }
+
+/* -------------------------------------------------------------------------- */
+/* Translated Role Badge                                                      */
+/* -------------------------------------------------------------------------- */
+
+function TranslatedRoleBadge({ role }: { role: unknown }) {
+  const { t } = useTranslation()
+  const normalizedRole = normalizeRole(role)
+
+  if (!normalizedRole) {
+    return null
+  }
+
+  return (
+    <span
+      role="status"
+      title={normalizedRole}
+      className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${ROLE_BADGE_STYLES[normalizedRole]}`}
+    >
+      {translateRole(normalizedRole, t)}
+    </span>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Navigation                                                                 */
+/* -------------------------------------------------------------------------- */
 
 function Nav({
   orgId,
@@ -270,16 +365,27 @@ function Nav({
   )
 }
 
+/* -------------------------------------------------------------------------- */
+/* User Helpers                                                               */
+/* -------------------------------------------------------------------------- */
+
 function getInitials(name?: string | null, email?: string | null): string {
   const source = (name || email || '').trim()
+
   if (!source) return 'U'
 
   const parts = source.split(/\s+/).filter(Boolean)
+
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
   }
+
   return source.slice(0, 2).toUpperCase()
 }
+
+/* -------------------------------------------------------------------------- */
+/* Sidebar                                                                    */
+/* -------------------------------------------------------------------------- */
 
 function SidebarBody({
   orgId,
@@ -295,7 +401,8 @@ function SidebarBody({
   const [avatarFailed, setAvatarFailed] = useState(false)
 
   const memberships = normalizeMemberships(me?.memberships)
-  const current = memberships.find((m) => m.id === orgId)
+  const current = memberships.find((membership) => membership.id === orgId)
+
   const avatarUrl =
     typeof me?.avatarUrl === 'string' ? me.avatarUrl.trim() : ''
 
@@ -317,42 +424,49 @@ function SidebarBody({
         <Logo className="text-sidebar-accent-foreground" />
         <LanguageCookieSwitcher align="left" />
       </div>
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       <DropdownMenu>
         <DropdownMenuTrigger className="flex w-full items-center justify-between rounded-md border border-sidebar-border px-3 py-2 text-left text-sm hover:bg-sidebar-accent">
           <span className="min-w-0">
             <span className="block truncate font-medium text-sidebar-accent-foreground">
               {current?.name ?? t('Organization')}
             </span>
+
             {current?.role && (
               <span className="block font-mono text-[10px] uppercase tracking-wider text-sidebar-foreground/60">
-                {t(current.role)}
+                {translateRole(current.role, t)}
               </span>
             )}
           </span>
+
           <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
         </DropdownMenuTrigger>
+
         <DropdownMenuContent className="w-60">
           <DropdownMenuLabel>{t('Organizations')}</DropdownMenuLabel>
-          {memberships.map((m) => (
+
+          {memberships.map((membership) => (
             <DropdownMenuItem
-              key={m.id}
+              key={membership.id}
               onSelect={() => {
                 navigate({
                   to: '/orgs/$orgId',
-                  params: { orgId: m.id },
+                  params: { orgId: membership.id },
                 })
                 onNavigate?.()
               }}
             >
-              <span className="flex-1 truncate">{m.name}</span>
-              <RoleBadge role={m.role} />
+              <span className="flex-1 truncate">{membership.name}</span>
+              <TranslatedRoleBadge role={membership.role} />
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Nav orgId={orgId} {...(onNavigate ? { onNavigate } : {})} />
+      <Nav
+        orgId={orgId}
+        {...(onNavigate ? { onNavigate } : {})}
+      />
 
       <div className="mt-auto border-t border-sidebar-border pt-4">
         <DropdownMenu>
@@ -373,6 +487,7 @@ function SidebarBody({
                 getInitials(me?.name, me?.email)
               )}
             </span>
+
             <span className="min-w-0 text-sm">
               <span className="block truncate text-sidebar-accent-foreground">
                 {me?.name}
@@ -382,11 +497,14 @@ function SidebarBody({
               </span>
             </span>
           </DropdownMenuTrigger>
+
           <DropdownMenuContent className="w-56">
             <DropdownMenuLabel className="truncate font-mono text-xs font-normal">
               {me?.email ?? t('Account')}
             </DropdownMenuLabel>
+
             <DropdownMenuSeparator />
+
             <DropdownMenuItem
               onSelect={() => {
                 navigate({
@@ -399,6 +517,7 @@ function SidebarBody({
               <UserCog />
               {t('Profile & photo')}
             </DropdownMenuItem>
+
             <DropdownMenuItem onSelect={signOut}>
               <LogOut />
               {t('Sign out')}
@@ -409,6 +528,10 @@ function SidebarBody({
     </div>
   )
 }
+
+/* -------------------------------------------------------------------------- */
+/* Route Components                                                           */
+/* -------------------------------------------------------------------------- */
 
 function OrgLayoutRouteComponent() {
   const { t } = useTranslation()
@@ -423,7 +546,7 @@ function OrgLayoutRouteComponent() {
     </LanguageCookieProvider>
   )
 }
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
 function OrgLayout() {
   const { t } = useTranslation()
   const { orgId } = Route.useParams()
@@ -439,8 +562,10 @@ function OrgLayout() {
       <aside className="sticky top-0 hidden h-screen lg:block">
         <SidebarBody orgId={orgId} />
       </aside>
+
       <header className="flex items-center justify-between border-b bg-sidebar px-4 py-3 lg:hidden">
         <Logo className="text-sidebar-accent-foreground" />
+
         <div className="flex items-center gap-2">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger asChild>
@@ -453,13 +578,18 @@ function OrgLayout() {
                 <Menu />
               </Button>
             </SheetTrigger>
+
             <SheetContent side="left" className="w-72 border-0 p-0">
               <SheetTitle className="sr-only">{t('Menu')}</SheetTitle>
-              <SidebarBody orgId={orgId} onNavigate={() => setOpen(false)} />
+              <SidebarBody
+                orgId={orgId}
+                onNavigate={() => setOpen(false)}
+              />
             </SheetContent>
           </Sheet>
         </div>
       </header>
+
       <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-8 lg:py-12">
         <Outlet />
       </main>

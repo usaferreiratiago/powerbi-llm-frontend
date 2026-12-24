@@ -1516,10 +1516,10 @@
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...":"Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...",
   "Search LLM context":"Search LLM context",
   "roles": {
-    "OWNER": "owner",
-    "ADMIN": "administrator",
-    "EDITOR": "editor",
-    "VIEWER": "viewer"
+    "Owner": "owner",
+    "Admin": "administrator",
+    "Editor": "editor",
+    "Viewer": "viewer"
   },
   "pipeline": {
     "draft": "Draft",

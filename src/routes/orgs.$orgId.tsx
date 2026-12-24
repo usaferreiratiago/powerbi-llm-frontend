@@ -155,10 +155,10 @@ type NormalizedMembership = {
 }
 
 const ROLE_TRANSLATION_KEYS: Record<Role, string> = {
-  OWNER: 'roles.Owner',
-  ADMIN: 'roles.Admin',
-  EDITOR: 'roles.Editor',
-  VIEWER: 'roles.Viewer',
+  OWNER: 'roles.owner',
+  ADMIN: 'roles.admin',
+  EDITOR: 'roles.editor',
+  VIEWER: 'roles.viewer',
 }
 
 const ROLE_BADGE_STYLES: Record<Role, string> = {

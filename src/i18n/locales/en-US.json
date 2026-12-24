@@ -1517,7 +1517,25 @@
   "Search LLM context":"Search LLM context",
   "Search questions, categories or tags":"Search questions, categories or tags",
   "Fabric layout generated":"Fabric layout generated",
-  "Dashboard Default View":"Dashboard Default View"
+  "Dashboard Default View":"Dashboard Default View",
+  
+  "roles": {
+    "owner": "Proprietário",
+    "admin": "Administrador",
+    "editor": "Editor",
+    "viewer": "Visualizador"
+  },
+  "pipeline": {
+    "draft": "Rascunho",
+    "draftHint": "Em definição",
+    "enriched": "Enriquecido",
+    "enrichedHint": "Descrições e sinônimos adicionados",
+    "approved": "Aprovado",
+    "approvedHint": "Confiável para o LLM",
+    "archived": "Arquivado",
+    "archivedHint": "Não está mais em uso"
+  },
+  "Search by name, email or role": "Buscar por nome, e-mail ou função"
 
 
 }

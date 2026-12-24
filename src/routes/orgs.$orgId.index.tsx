@@ -1,4 +1,3 @@
-
 // src/routes/orgs.$orgId.index.tsx
 
 import { createFileRoute, Link } from "@tanstack/react-router";

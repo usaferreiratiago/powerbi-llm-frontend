@@ -47,6 +47,10 @@ import {
 } from "@/lib/api";
 import { useOrgRole } from "@/lib/use-org";
 
+/* -------------------------------------------------------------------------- */
+/* Route                                                                      */
+/* -------------------------------------------------------------------------- */
+
 export const Route = createFileRoute("/orgs/$orgId/models/")({
   validateSearch: (
     search: Record<string, unknown>,
@@ -83,7 +87,7 @@ function resolveApiBaseUrl(): string {
     return trimmed;
   }
 
-  if (trimmed.endsWith("/api")) {
+  if (/\/api$/i.test(trimmed)) {
     return `${trimmed}/v1`;
   }
 
@@ -123,25 +127,75 @@ const STATUS_STYLES: Record<ModelStatus, string> = {
 };
 
 /* -------------------------------------------------------------------------- */
+/* Status Normalization                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Converts API and database status representations into the frontend
+ * ModelStatus values used by translations and styling.
+ */
+function normalizeModelStatus(raw: unknown): ModelStatus {
+  const normalized = String(raw ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+
+  switch (normalized) {
+    case "draft":
+      return "Draft";
+
+    case "enriched":
+    case "reviewed":
+    case "in_review":
+    case "inreview":
+      return "Enriched";
+
+    case "approved":
+    case "published":
+    case "verified":
+      return "Approved";
+
+    case "archived":
+    case "deprecated":
+    case "inactive":
+      return "Archived";
+
+    default:
+      return "Draft";
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Translated Status Badge                                                   */
 /* -------------------------------------------------------------------------- */
 
 function TranslatedStatusBadge({
   status,
 }: {
-  status: ModelStatus;
+  status: unknown;
 }) {
   const { t } = useTranslation();
 
-  const translationKey = STATUS_TRANSLATION_KEYS[status];
+  const normalizedStatus = normalizeModelStatus(status);
+
+  const translationKey =
+    STATUS_TRANSLATION_KEYS[normalizedStatus];
+
+  const label = t(translationKey, {
+    defaultValue: normalizedStatus,
+  });
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_STYLES[status]}`}
+      role="status"
+      className={[
+        "inline-flex shrink-0 items-center justify-center",
+        "rounded-full border px-3 py-1",
+        "text-xs font-semibold leading-4 whitespace-nowrap",
+        STATUS_STYLES[normalizedStatus],
+      ].join(" ")}
     >
-      {t(translationKey, {
-        defaultValue: status,
-      })}
+      {label}
     </span>
   );
 }
@@ -165,6 +219,10 @@ function ModelsRouteComponent() {
     </LanguageCookieProvider>
   );
 }
+
+/* -------------------------------------------------------------------------- */
+/* Models                                                                     */
+/* -------------------------------------------------------------------------- */
 
 function Models() {
   const { t } = useTranslation();
@@ -228,7 +286,7 @@ function Models() {
           }
         />
       )}
-
+{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {query.data?.items.map((model) => (
           <Link
@@ -238,19 +296,29 @@ function Models() {
               orgId,
               modelId: model.id,
             }}
-            className="group flex flex-col rounded-lg border bg-card p-5 transition-all hover:-translate-y-0.5 hover:border-primary hover:shadow-md"
+            className={[
+              "group flex min-w-0 flex-col",
+              "rounded-lg border bg-card p-5",
+              "transition-all hover:-translate-y-0.5",
+              "hover:border-primary hover:shadow-md",
+            ].join(" ")}
           >
-            <div className="mb-3 flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                {t(SOURCE_LABEL[model.sourceType])} · v
-                {model.version}
-              </span>
+            {/* Card header: source information and status */}
+            <div className="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <span className="block wrap-break-word font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  {t(SOURCE_LABEL[model.sourceType])}
+                  {" · "}
+                  v{model.version}
+                </span>
+              </div>
 
               <TranslatedStatusBadge
                 status={model.status}
               />
             </div>
 
+            {/* Model information */}
             <h3 className="text-lg font-semibold group-hover:underline">
               {model.name}
             </h3>
@@ -404,7 +472,7 @@ function NewModel({
               maxLength={120}
             />
           </div>
-{/* 20 9  1  7  15 8  5  14 18 9  17 21 518 9  2  5  9  18 15 6  5  18 18 5  9  18 1 */}
+
           <div className="space-y-1.5">
             <Label>
               {t("Source")}

@@ -1512,7 +1512,24 @@
   "You must be signed in to view or configure organization VPN settings.": "Sie müssen angemeldet sein, um die VPN-Einstellungen der Organisation anzuzeigen oder zu konfigurieren.",
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...": "Kennzahlen nach Name, DAX-/SQL-Ausdruck, Definition, Beschreibung oder Synonym suchen...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...": "LLM-Kontext durchsuchen (Kennzahlen, Ausdrücke, Glossarbegriffe, Definitionen, Synonyme)...",
-  "Search LLM context": "LLM-Kontext durchsuchen",
+  "Search LLM context": "LLM-Kontext durchsuchen", 
+  "roles": {
+    "owner": "Eigentümer",
+    "admin": "Administrator",
+    "editor": "Bearbeiter",
+    "viewer": "Betrachter"
+  },
+  "pipeline": {
+    "draft": "Entwurf",
+    "draftHint": "Wird definiert",
+    "enriched": "Angereichert",
+    "enrichedHint": "Beschreibungen und Synonyme wurden hinzugefügt",
+    "approved": "Genehmigt",
+    "approvedHint": "Vom LLM als vertrauenswürdig eingestuft",
+    "archived": "Archiviert",
+    "archivedHint": "Nicht mehr in Verwendung"
+  },
+  "Search by name, email or role": "Nach Name, E-Mail oder Rolle suchen",
   "Search questions, categories or tags": "Fragen, Kategorien oder Tags suchen",
   "Fabric layout generated": "Fabric-Layout erstellt",
   "Dashboard Default View": "Standardansicht des Dashboards"

@@ -1511,6 +1511,23 @@
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...": "Buscar medidas por nombre, expresión DAX/SQL, definición, descripción o sinónimo...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...": "Buscar en el contexto del LLM (medidas, expresiones, términos del glosario, definiciones y sinónimos)...",
   "Search LLM context": "Buscar en el contexto del LLM",
+  "roles": {
+    "owner": "Propietario",
+    "admin": "Administrador",
+    "editor": "Editor",
+    "viewer": "Lector"
+  },
+  "pipeline": {
+    "draft": "Borrador",
+    "draftHint": "En proceso de definición",
+    "enriched": "Enriquecido",
+    "enrichedHint": "Descripciones y sinónimos añadidos",
+    "approved": "Aprobado",
+    "approvedHint": "Validado por el LLM",
+    "archived": "Archivado",
+    "archivedHint": "Ya no está en uso"
+  },
+  "Search by name, email or role": "Buscar por nombre, correo electrónico o rol",
   "Search questions, categories or tags": "Buscar preguntas, categorías o etiquetas",
   "Fabric layout generated": "Diseño de Fabric generado",
   "Dashboard Default View": "Vista predeterminada del panel"

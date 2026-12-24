@@ -1511,7 +1511,24 @@
   "You must be signed in to view or configure organization VPN settings.": "Musisz się zalogować, aby wyświetlać lub konfigurować ustawienia VPN organizacji.",
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...": "Szukaj miar według nazwy, wyrażenia DAX/SQL, definicji, opisu lub synonimu...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...": "Przeszukaj kontekst LLM (miary, wyrażenia, terminy ze słownika, definicje, synonimy)...",
-  "Search LLM context": "Przeszukaj kontekst LLM",
+  "Search LLM context": "Przeszukaj kontekst LLM",  
+  "roles": {
+    "owner": "Właściciel",
+    "admin": "Administrator",
+    "editor": "Edytor",
+    "viewer": "Przeglądający"
+  },
+  "pipeline": {
+    "draft": "Wersja robocza",
+    "draftHint": "W trakcie definiowania",
+    "enriched": "Wzbogacony",
+    "enrichedHint": "Dodano opisy i synonimy",
+    "approved": "Zatwierdzony",
+    "approvedHint": "Zaufany przez model LLM",
+    "archived": "Zarchiwizowany",
+    "archivedHint": "Nie jest już używany"
+  },
+  "Search by name, email or role": "Szukaj według imienia i nazwiska, adresu e-mail lub roli",
   "Search questions, categories or tags": "Szukaj pytań, kategorii lub tagów",
   "Fabric layout generated": "Układ Fabric został wygenerowany",
   "Dashboard Default View": "Domyślny widok pulpitu nawigacyjnego"

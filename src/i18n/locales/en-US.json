@@ -1515,9 +1515,26 @@
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...":"Search measures by name, DAX/SQL expression, definition, description, or synonym...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...":"Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...",
   "Search LLM context":"Search LLM context",
-  "Search questions, categories or tags":"Search questions, categories or tags",
-  "Fabric layout generated":"Fabric layout generated",
-  "Dashboard Default View":"Dashboard Default View"
+  "roles": {
+    "OWNER": "owner",
+    "ADMIN": "administrator",
+    "EDITOR": "editor",
+    "VIEWER": "viewer"
+  },
+  "pipeline": {
+    "draft": "Draft",
+    "draftHint": "Being defined",
+    "enriched": "Enriched",
+    "enrichedHint": "Descriptions and synonyms added",
+    "approved": "Approved",
+    "approvedHint": "Trusted by the LLM",
+    "archived": "Archived",
+    "archivedHint": "No longer in use"
+  },
+  "Search by name, email or role": "Search by name, email or role",
+  "Search questions, categories or tags": "Search questions, categories or tags",
+  "Fabric layout generated": "Fabric layout generated",
+  "Dashboard Default View": "Dashboard Default View"
   
 
 

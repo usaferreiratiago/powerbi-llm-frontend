@@ -1510,6 +1510,9 @@
   "You must be signed in to view or configure organization VPN settings.": "Debe iniciar sesión para ver o configurar los ajustes de VPN de la organización.",
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...": "Buscar medidas por nombre, expresión DAX/SQL, definición, descripción o sinónimo...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...": "Buscar en el contexto del LLM (medidas, expresiones, términos del glosario, definiciones y sinónimos)...",
-  "Search LLM context": "Buscar en el contexto del LLM"
+  "Search LLM context": "Buscar en el contexto del LLM",
+  "Search questions, categories or tags": "Buscar preguntas, categorías o etiquetas",
+  "Fabric layout generated": "Diseño de Fabric generado",
+  "Dashboard Default View": "Vista predeterminada del panel"
 
 }

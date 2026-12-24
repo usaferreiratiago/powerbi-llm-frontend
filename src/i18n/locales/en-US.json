@@ -1514,7 +1514,10 @@
   "You must be signed in to view or configure organization VPN settings.": "You must be signed in to view or configure organization VPN settings.",
   "Search measures by name, DAX/SQL expression, definition, description, or synonym...":"Search measures by name, DAX/SQL expression, definition, description, or synonym...",
   "Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...":"Search LLM context (measures, expressions, glossary terms, definitions, synonyms)...",
-  "Search LLM context":"Search LLM context"
+  "Search LLM context":"Search LLM context",
+  "Search questions, categories or tags":"Search questions, categories or tags",
+  "Fabric layout generated":"Fabric layout generated",
+  "Dashboard Default View":"Dashboard Default View"
 
 
 }

@@ -726,7 +726,6 @@ function OrgsPbirPage() {
                 {t('Organization')}: {orgId || '—'}
               </span>
               <span className="text-slate-400">•</span>
-              <span className="text-slate-500 font-mono">{apiBaseUrl}</span>
             </div>
             <h1 className="text-2xl font-bold tracking-tight text-yellow-600">
               {t('PBIR + TMDL Layout Converter')}
